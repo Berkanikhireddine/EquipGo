@@ -30,6 +30,24 @@
   const userById = id => (V().admin ? V().admin.users.find(u => u.id === id) : null) || { name: '—', trustScore: 0 };
   const logoSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 7h11l-2.5-3M20 17H9l2.5 3" stroke="#FFC531" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.3" fill="#fff"/></svg>';
 
+  const ic = (n, sz, c) => ICON(n, sz, c);
+  const mediaUrl = id => API.mediaUrl(id);
+  function pic(e, cls) {
+    const c = catById(e.categoryId);
+    if (e.images && e.images[0]) return `<img class="ph ${cls || ''}" src="${esc(mediaUrl(e.images[0]))}" alt="${esc(e.nameFr || e.name)}" loading="lazy">`;
+    return `<div class="ph-ic ${cls || ''}" style="color:${c.color}">${ic(e.icon || c.icon, cls === 'sm' ? 30 : 70)}${cls !== 'sm' && e.ref ? `<span class="ref">${esc(e.ref)}</span>` : ''}</div>`;
+  }
+  function gallery(e) {
+    const imgs = e.images || [];
+    if (!imgs.length) return pic(e) + (role() === 'admin' ? `<button class="btn sm add-photo" data-act="eqEdit" data-id="${e.id}">${ic('image')} إضافة صور المنتج</button>` : '');
+    return `<img class="ph" id="gMain" src="${esc(mediaUrl(imgs[0]))}" alt="${esc(e.nameFr || e.name)}">${imgs.length > 1 ? `<div class="gthumbs">${imgs.map(id => `<img src="${esc(mediaUrl(id))}" data-act="gal" data-src="${esc(mediaUrl(id))}" alt="">`).join('')}</div>` : ''}`;
+  }
+  function brandMark(b, h) {
+    if (!b) return '';
+    if (b.logo) return `<img class="blogo" src="${esc(mediaUrl(b.logo))}" alt="${esc(b.name)}" style="height:${h || 22}px">`;
+    return `<span class="bword" style="color:${b.color};border-color:${b.color}">${esc(b.name)}</span>`;
+  }
+  const CT = () => V().content || {};
   function toast(msg, type) {
     document.querySelectorAll('.toast').forEach(t => t.remove());
     const t = document.createElement('div'); t.className = 'toast ' + (type || ''); t.textContent = msg; document.body.appendChild(t);
@@ -38,11 +56,11 @@
   function modal(html, wide) {
     closeModal();
     const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'mbg';
-    bg.innerHTML = `<div class="modal ${wide ? 'wide' : ''}"><button class="x" data-act="closeModal">×</button>${html}</div>`;
+    bg.innerHTML = DEEMOJI(`<div class="modal ${wide ? 'wide' : ''}"><button class="x" data-act="closeModal">×</button>${html}</div>`);
     bg.addEventListener('mousedown', e => { if (e.target === bg) closeModal(); });
     document.body.appendChild(bg);
   }
-  function closeModal() { const m = document.getElementById('mbg'); if (m) m.remove(); }
+  function closeModal() { const m = document.getElementById('mbg'); if (m) m.remove(); if (S.dirty) { S.dirty = false; setTimeout(render, 0); } }
   async function act(action, args, okMsg, opts) {
     try {
       const r = await API.call(action, args);
@@ -81,17 +99,16 @@
   }
   function hbars(list, key, fmt, color) {
     const max = Math.max(1, ...list.map(x => x[key]));
-    return list.map(x => `<div class="mb" style="margin-bottom:10px"><div class="row between small"><span class="b">${x.icon ? x.icon + ' ' : ''}${esc(x.name)}</span><span>${fmt ? fmt(x[key]) : nf(x[key])}</span></div><div class="bar"><i style="width:${x[key] / max * 100}%;background:${color || 'var(--brand)'}"></i></div></div>`).join('') || '<div class="muted small">لا توجد بيانات</div>';
+    return list.map(x => `<div class="mb" style="margin-bottom:10px"><div class="row between small"><span class="b">${x.icon ? ic(x.icon, 15) + ' ' : ''}${esc(x.name)}</span><span>${fmt ? fmt(x[key]) : nf(x[key])}</span></div><div class="bar"><i style="width:${x[key] / max * 100}%;background:${color || 'var(--brand)'}"></i></div></div>`).join('') || '<div class="muted small">لا توجد بيانات</div>';
   }
 
   // ---------- layout ----------
   function demoBar() {
-    const modeTxt = API.mode === 'server' ? 'متصل بالخادم' : 'نسخة تجريبية — البيانات محفوظة في متصفحك';
-    return `<div class="demobar noprint"><div class="wrap"><b>● ${modeTxt}</b><span>دخول سريع:</span>
-      <button class="chip-btn" data-act="quick" data-u="admin">👑 الأدمين</button>
-      <button class="chip-btn" data-act="quick" data-u="client">👤 زبون</button>
-      <button class="chip-btn" data-act="quick" data-u="partner">🤝 شريك (مُصنّع)</button>
-      ${API.mode === 'local' ? '<button class="chip-btn" data-act="resetDemo" style="margin-inline-start:auto">↺ إعادة تعيين البيانات</button>' : ''}</div></div>`;
+    if (!V().settings.demoBar) return '';
+    const modeTxt = { server: 'متصل بالخادم وقاعدة البيانات', hosted: 'متصل بقاعدة البيانات', local: 'معاينة محلية' }[API.mode];
+    return `<div class="demobar noprint"><div class="wrap"><b>● ${modeTxt}</b><span>حسابات العرض:</span>
+      ${Object.entries(DEMO).map(([k, d]) => `<button class="chip-btn" data-act="quick" data-u="${k}">${d[2]}</button>`).join('')}
+      ${API.mode === 'local' ? '<button class="chip-btn" data-act="resetDemo" style="margin-inline-start:auto">إعادة تعيين المعاينة</button>' : ''}</div></div>`;
   }
   function header() {
     const v = V(), p = S.r.parts[0] || '';
@@ -112,12 +129,13 @@
     </div></header>`;
   }
   function footer() {
+    const ct = CT();
     return `<footer class="noprint"><div class="wrap grid g4">
-      <div><div class="logo" style="color:#fff"><span class="mark" style="background:#1E293B">${logoSvg}</span><span>EQUIP<em>GO</em></span></div><p class="small">منصة جزائرية لكراء المعدات الكهربائية والعدة للحرفيين، المؤسسات والأفراد. انطلاقاً من باتنة نحو 58 ولاية.</p></div>
+      <div><div class="logo" style="color:#fff"><span class="mark" style="background:#1E293B">${logoSvg}</span><span>EQUIP<em>GO</em></span></div><p class="small">${esc(ct.about || '')}</p></div>
       <div><b>المنصة</b><br><a href="#/catalog">كل المعدات</a><br><a href="#/b2b">برنامج الشركاء</a><br><a href="#/account">حسابي</a></div>
-      <div><b>الثقة والحماية</b><br>عقد إلكتروني • ضمان مالي<br>تتبع GPS • توثيق الهوية<br>تأمين على المعدات</div>
-      <div><b>تواصل</b><br>📍 باتنة، الجزائر<br>📞 <span class="num">033 00 00 00</span><br>✉ <span class="num">contact@equipgo.dz</span></div>
-    </div><div class="wrap small" style="margin-top:20px;border-top:1px solid #1E293B;padding-top:14px">© 2026 EQUIPGO — مؤسسة ناشئة. جميع الحقوق محفوظة.</div></footer>`;
+      <div><b>الشركاء</b><br>${V().brands.map(b => `<a href="#/catalog?brand=${b.id}">${esc(b.name)}</a>`).join('<br>')}</div>
+      <div><b>تواصل</b><br>${esc(ct.address || '')}${ct.phone ? '<br><span class="num">' + esc(ct.phone) + '</span>' : ''}${ct.email ? '<br><span class="num">' + esc(ct.email) + '</span>' : ''}</div>
+    </div><div class="wrap small" style="margin-top:20px;border-top:1px solid #1E293B;padding-top:14px">© ${today().slice(0, 4)} EQUIPGO</div></footer>`;
   }
 
   // ---------- equipment card ----------
@@ -127,7 +145,7 @@
     const free = freeToday(e.id), total = V().units.filter(u => u.equipmentId === e.id && u.status !== 'retired').length;
     const av = free === 0 ? '<span class="avail no">● غير متوفر اليوم</span>' : free === 1 ? '<span class="avail low">● وحدة واحدة متبقية</span>' : `<span class="avail ok">● متوفر (${free}/${total})</span>`;
     return `<div class="eq" data-act="open" data-id="${e.id}" ${campaignId ? `data-camp="${campaignId}"` : ''}>
-      <div class="pic" style="background:linear-gradient(135deg,${c.color}18,${c.color}30)">${e.icon}
+      <div class="pic">${pic(e)}
         ${br ? `<span class="tag badge" style="background:${br.color};color:#fff">${esc(br.name)}</span>` : ''}
         ${e.heavy ? '<span class="tag2 badge d">📡 GPS</span>' : e.featured ? '<span class="tag2 badge y">⭐ مميز</span>' : ''}</div>
       <div class="body"><h4>${esc(e.name)}</h4><div class="fr">${esc(e.nameFr || '')}</div>
@@ -139,79 +157,77 @@
 
   // ---------- HOME ----------
   function home() {
-    const v = V();
+    const v = V(), ct = CT();
     const featured = v.equipment.filter(e => e.featured).slice(0, 8);
+    const top = featured.find(e => e.images && e.images.length) || featured[0];
     const camp = v.campaigns[0];
     if (camp) S.after.push(() => API.call('track', { type: 'impression', id: camp.id }).catch(() => { }));
     const cb = camp && brandById(camp.brandId);
     const promo = v.publicPromos.find(p => !p.brandId);
+    const brandsCount = v.brands.length;
     return `
     <section class="hero"><div class="wrap">
       <div>
-        <span class="badge y">🚀 الإطلاق الرسمي في ولاية باتنة</span>
-        <h1 class="mt">لا تشترِ المعدة… <mark>اكرِها</mark> بالساعة واليوم.</h1>
-        <p class="lead">أكثر من ${v.equipment.length} نوع من المعدات الكهربائية والعدة الاحترافية للحرفيين، المقاولين، المؤسسات والأفراد. توصيل إلى ${v.communes.length} بلدية، ضمان شفاف، وعقد إلكتروني في دقيقتين.</p>
+        ${ct.heroBadge ? `<span class="badge y">${ic('rocket', 14)} ${esc(ct.heroBadge)}</span>` : ''}
+        <h1 class="mt">${esc(ct.heroTitle || '')}</h1>
+        <p class="lead">${esc(ct.heroSub || '')}</p>
         <form class="searchbox" data-form="search">
-          <select class="in" name="cat"><option value="">كل الفئات</option>${v.categories.map(c => `<option value="${c.id}">${c.icon} ${c.name}</option>`).join('')}</select>
-          <select class="in" name="commune">${v.communes.map(c => `<option value="${c.id}">📍 ${c.ar}</option>`).join('')}</select>
+          <select class="in" name="cat"><option value="">كل الفئات</option>${v.categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}</select>
+          <select class="in" name="commune">${v.communes.map(c => `<option value="${c.id}">${c.ar}</option>`).join('')}</select>
           <input class="in" type="date" name="start" value="${today()}" min="${today()}">
           <input class="in" type="date" name="end" value="${C.addDays(today(), 1)}" min="${today()}">
-          <button class="btn pri">ابحث</button>
+          <button class="btn pri">${ic('search', 16)} ابحث</button>
         </form>
         <div class="hero-stats">
-          <div><b class="num">${v.stats.units}</b><span>وحدة في الأسطول</span></div>
+          <div><b class="num">${v.equipment.length}</b><span>منتج في الكتالوج</span></div>
+          <div><b class="num">${v.stats.units}</b><span>وحدة مرقّمة</span></div>
           <div><b class="num">${v.communes.length}</b><span>بلدية مغطاة</span></div>
-          <div><b class="num">${v.stats.clients}+</b><span>زبون مسجل</span></div>
-          <div><b>24/7</b><span>تتبع GPS للمعدات الثقيلة</span></div>
+          <div><b class="num">${brandsCount}</b><span>علامات شريكة</span></div>
         </div>
       </div>
-      <div class="hero-visual">
-        <div class="hv-card hv-big"><div><span class="badge y">الأكثر طلباً</span><h3 style="color:#fff;margin-top:10px">مثقاب تكسير SDS-Plus</h3><div style="color:#94A3B8">VoltPro • 1050W</div></div><div class="tool">🛠️</div><div><b style="font-size:30px;color:var(--brand2)" class="num">1 500</b> <span style="color:#94A3B8">دج / اليوم</span></div></div>
-        <div class="hv-card hv-gps"><div class="small b">📡 تتبع مباشر</div><div class="tiny muted">مولد 3.5kVA • تازولت</div><div class="bar mt" style="margin-top:8px"><i style="width:72%;background:var(--green)"></i></div><div class="tiny muted" style="margin-top:4px">داخل النطاق الجغرافي ✔</div></div>
-        <div class="hv-card hv-otp"><div class="small b">🔐 كود الاستلام</div><div class="otp" style="font-size:22px;margin-top:6px">4 8 2 7</div><div class="tiny muted" style="margin-top:6px">لا تسليم بدون الكود</div></div>
-      </div>
+      ${top ? `<div class="hero-visual"><div class="hv-prod" data-act="open" data-id="${top.id}">
+          <div class="hv-img">${pic(top)}</div>
+          <div class="hv-info"><div class="row between">${brandMark(brandById(top.brandId), 20)}${top.ref ? `<span class="tiny muted num">${esc(top.ref)}</span>` : ''}</div>
+          <b>${esc(top.name)}</b><div class="muted small" style="direction:ltr;text-align:right">${esc(top.nameFr || '')}</div>
+          <div class="row between mt"><div><b class="num" style="font-size:24px">${nf(top.dailyPrice)}</b> <span class="muted small">دج / اليوم</span></div><span class="btn pri sm">احجز</span></div></div></div>
+        <div class="hv-brands">${v.brands.map(b => `<a href="#/catalog?brand=${b.id}">${brandMark(b, 26)}</a>`).join('')}</div></div>` : ''}
     </div></section>
 
     ${camp ? `<div class="wrap" style="margin-top:28px"><div class="promo-banner" data-act="campaign" data-id="${camp.id}" style="background:linear-gradient(110deg,${cb ? cb.color : '#0E1726'},#0E1726)">
-      <div style="position:relative;z-index:1"><span class="badge" style="background:rgba(255,255,255,.2);color:#fff">${cb ? 'بالشراكة مع ' + esc(cb.name) : 'عرض خاص'} · ${camp.type === 'trial' ? 'جرّب قبل أن تشتري' : 'حملة'}</span>
+      <div style="position:relative;z-index:1"><span class="badge" style="background:rgba(255,255,255,.2);color:#fff">${cb ? 'بالشراكة مع ' + esc(cb.name) : 'عرض خاص'}</span>
       <h2 style="color:#fff;margin:10px 0 4px;font-size:24px">${esc(camp.headline)}</h2><div style="opacity:.8" class="small">العرض ساري حتى ${dshort(camp.end)}</div></div>
       <div style="position:relative;z-index:1;text-align:center">${camp.promoCode ? `<div class="code">${esc(camp.promoCode)}</div><div class="tiny" style="margin-top:6px;opacity:.8">استعمل الكود عند الحجز</div>` : '<span class="btn pri">اكتشف العرض</span>'}</div></div></div>` : ''}
 
     <section class="section"><div class="wrap">
-      <div class="sec-head"><div><h2>تصفّح حسب الفئة</h2><div class="muted">من المثقاب إلى المعدات الثقيلة</div></div><a class="btn" href="#/catalog">كل المعدات ←</a></div>
-      <div class="cats">${v.categories.map(c => `<div class="cat" data-act="goCat" data-id="${c.id}"><div class="ic" style="background:${c.color}1f">${c.icon}</div><b>${c.name}</b><span class="tiny muted" style="direction:ltr;text-align:right">${c.fr}</span><span class="tiny muted">${v.equipment.filter(e => e.categoryId === c.id).length} معدات</span></div>`).join('')}</div>
+      <div class="sec-head"><div><h2>العلامات الشريكة</h2><div class="muted">منتجات أصلية من شركائنا، متوفرة للكراء في كل بلديات باتنة</div></div></div>
+      <div class="grid g3">${v.brands.map(b => { const n = v.equipment.filter(e => e.brandId === b.id).length; return `<a class="brand-card" href="#/catalog?brand=${b.id}" style="border-top:4px solid ${b.color}"><div class="row between">${brandMark(b, 34)}<span class="badge">${n} منتج</span></div><p class="small muted">${esc(b.description || b.tagline || '')}</p><span class="small b" style="color:${b.color}">تصفح المنتجات ←</span></a>`; }).join('')}</div>
     </div></section>
 
     <section class="section" style="padding-top:0"><div class="wrap">
-      <div class="sec-head"><div><h2>الأكثر طلباً في باتنة</h2><div class="muted">أسعار يومية شفافة، والسعر ينخفض كلما طالت المدة (‎-5% من 3 أيام، ‎-15% من أسبوع، ‎-30% من شهر)</div></div></div>
+      <div class="sec-head"><div><h2>تصفّح حسب الفئة</h2></div><a class="btn" href="#/catalog">كل المعدات ←</a></div>
+      <div class="cats">${v.categories.map(c => { const n = v.equipment.filter(e => e.categoryId === c.id).length; return n ? `<div class="cat" data-act="goCat" data-id="${c.id}"><div class="ic" style="background:${c.color}14;color:${c.color}">${ic(c.icon, 26)}</div><b>${c.name}</b><span class="tiny muted" style="direction:ltr;text-align:right">${c.fr}</span><span class="tiny muted">${n} منتجات</span></div>` : ''; }).join('')}</div>
+    </div></section>
+
+    <section class="section" style="padding-top:0"><div class="wrap">
+      <div class="sec-head"><div><h2>المنتجات المميزة</h2><div class="muted">السعر ينخفض كلما طالت المدة: ‎-5% من 3 أيام، ‎-15% من أسبوع، ‎-30% من شهر</div></div></div>
       <div class="eqgrid">${featured.map(e => eqCard(e)).join('')}</div>
     </div></section>
 
-    <section class="section" style="background:#fff;border-block:1px solid var(--line)"><div class="wrap">
-      <h2>كيف يعمل EQUIPGO؟</h2><p class="muted">أربع خطوات، بدون أوراق ولا تنقل.</p>
-      <div class="steps mt2">
-        <div><h3>اختر معدتك</h3><p class="muted small">شاهد السعر اليومي، التوفر الحقيقي بالتاريخ، وتقييمات الحرفيين.</p></div>
-        <div><h3>حدّد منطقتك وتاريخك</h3><p class="muted small">توصيل إلى بلديتك أو استلام من الوكالة، مع حساب فوري للتكلفة.</p></div>
-        <div><h3>وقّع العقد إلكترونياً</h3><p class="muted small">توثيق الهوية مرة واحدة، دفع نقدي أو CIB / الذهبية / BaridiMob.</p></div>
-        <div><h3>استلم بالكود وأرجِع</h3><p class="muted small">تسليم آمن بكود سري وقائمة فحص مصورة، واسترجاع الضمان فوراً.</p></div>
-      </div>
-    </div></section>
+    ${(ct.steps || []).length ? `<section class="section" style="background:#fff;border-block:1px solid var(--line)"><div class="wrap">
+      <h2>كيف يعمل EQUIPGO؟</h2>
+      <div class="steps mt2">${ct.steps.map(s => `<div><h3>${esc(s.t)}</h3><p class="muted small">${esc(s.d)}</p></div>`).join('')}</div>
+    </div></section>` : ''}
 
     <section class="section"><div class="wrap"><div class="shield">
-      <div class="row between wrap-r"><div><span class="badge y">🛡️ نظام الحماية EQUIPGO Shield</span><h2 class="mt">8 طبقات تضمن رجوع كل معدة</h2><p style="max-width:640px;color:#94A3B8">نظام إدارة مخاطر متكامل يجعل الكراء آمناً لنا، وللمُصنّعين الذين يأتمنوننا على منتجاتهم.</p></div>
-      <div style="text-align:center"><div style="font-size:44px;font-weight:900;color:var(--brand2)" class="num">${(V().admin ? V().admin.kpis.returnRate : 96)}%</div><div class="small">نسبة الإرجاع في الوقت</div></div></div>
-      <div class="grid g4 mt2">
-        ${[['🪪 توثيق الهوية KYC', 'بطاقة التعريف البيومترية، صورة شخصية، وإثبات السكن. السجل التجاري للمؤسسات.'], ['💰 ضمان مالي ذكي', 'مبلغ الضمان يتكيّف تلقائياً مع درجة ثقة الزبون: من -50% إلى ×2.'], ['✍️ عقد إلكتروني', 'عقد كراء موقّع إلكترونياً بشروط واضحة وغرامة تأخير محددة.'], ['👥 كفيل للمعدات الثقيلة', 'المعدات عالية القيمة تتطلب كفيلاً وهوية موثقة.'],
-          ['📡 تتبع GPS وسياج جغرافي', 'إنذار فوري إذا خرجت المعدة من حدود الولاية، مع عداد ساعات التشغيل.'], ['🔐 تسليم بكود OTP', 'لا تُسلَّم أي معدة بدون الكود السري وقائمة فحص مصوّرة.'], ['⭐ نظام تنقيط الزبائن', 'كل إرجاع في الوقت يرفع الدرجة، والتأخير يخفضها ويحدّ من الحجوزات.'], ['⚖️ تصعيد آلي', 'تذكير SMS ← اتصال ← إشعار الكفيل ← إعذار ← إجراء قانوني + قائمة سوداء.']]
-          .map(([t, d]) => `<div class="layer"><b>${t}</b><span class="small">${d}</span></div>`).join('')}
-      </div></div></div></section>
+      <div class="row between wrap-r"><div><span class="badge y">${ic('shield', 14)} EQUIPGO Shield</span><h2 class="mt">${esc(ct.shieldTitle || '')}</h2><p style="max-width:640px;color:#94A3B8">${esc(ct.shieldSub || '')}</p></div>
+      ${v.stats.returnsCount ? `<div style="text-align:center"><div style="font-size:44px;font-weight:900;color:var(--brand2)" class="num">${v.stats.returnRate}%</div><div class="small">نسبة الإرجاع في الوقت (${v.stats.returnsCount} عملية)</div></div>` : ''}</div>
+      <div class="grid g4 mt2">${(ct.shield || []).map(l => `<div class="layer"><span class="lic">${ic(l.i || 'shield', 22)}</span><b>${esc(l.t)}</b><span class="small">${esc(l.d)}</span></div>`).join('')}</div></div></div></section>
 
     <section class="section" style="padding-top:0"><div class="wrap grid g2">
-      <div class="card sh"><span class="badge b">🏭 للمُصنّعين والموزعين</span><h2 class="mt">حوّل منتجاتك إلى قناة تسويق مُربحة</h2><p class="muted">نعرض منتجاتك أمام آلاف الحرفيين يجرّبونها فعلياً، ونحوّل المهتمين إلى مشترين لك، مع تقارير بيانات دقيقة حسب البلدية والفئة.</p>
-        <div class="row wrap-r" style="margin:10px 0">${v.brands.map(b => `<span class="badge" style="background:${b.color};color:#fff;font-size:13px;padding:4px 12px">${esc(b.name)}</span>`).join('')}</div>
-        <a class="btn dark" href="#/b2b">اكتشف برنامج الشراكة ←</a></div>
-      <div class="card sh"><span class="badge g">🏢 للمؤسسات والمقاولين</span><h2 class="mt">حساب مؤسسة بضمان مخفّض</h2><p class="muted">ضمان أقل بـ 25%، أولوية الحجز، فوترة شهرية، وتقارير استهلاك لكل ورشة. سجّل مؤسستك بالسجل التجاري.</p>
-        ${promo ? `<div class="small">🎁 الكود <b class="num">${esc(promo.code)}</b> — ${esc(promo.label)}</div>` : ''}
+      <div class="card sh"><span class="badge b">${ic('factory', 14)} للمُصنّعين والموزعين</span><h2 class="mt">${esc(ct.b2bTitle || '')}</h2><p class="muted">${esc(ct.b2bSub || '')}</p>
+        <a class="btn dark" href="#/b2b">برنامج الشراكة ←</a></div>
+      <div class="card sh"><span class="badge g">${ic('building', 14)} للمؤسسات والمقاولين</span><h2 class="mt">${esc(ct.companyTitle || '')}</h2><p class="muted">${esc(ct.companySub || '')}</p>
+        ${promo ? `<div class="small">${ic('gift', 14)} الكود <b class="num">${esc(promo.code)}</b> — ${esc(promo.label)}</div>` : ''}
         <button class="btn pri mt" data-act="register" data-type="company">سجّل مؤسستك</button></div>
     </div></section>`;
   }
@@ -234,7 +250,7 @@
       <aside class="filters card"><form data-form="filter">
         <h3>تصفية</h3>
         <label class="f"><span>بحث</span><input class="in" name="q" value="${esc(q.q || '')}" placeholder="مثقاب، soudure…"></label>
-        <label class="f"><span>الفئة</span><select class="in" name="cat"><option value="">الكل</option>${v.categories.map(c => `<option value="${c.id}" ${q.cat === c.id ? 'selected' : ''}>${c.icon} ${c.name}</option>`).join('')}</select></label>
+        <label class="f"><span>الفئة</span><select class="in" name="cat"><option value="">الكل</option>${v.categories.map(c => `<option value="${c.id}" ${q.cat === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
         <label class="f"><span>العلامة (الشريك)</span><select class="in" name="brand"><option value="">الكل</option>${v.brands.map(b => `<option value="${b.id}" ${q.brand === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
         <label class="f"><span>السعر الأقصى لليوم</span><select class="in" name="max"><option value="">بدون حد</option>${[500, 1000, 2000, 5000].map(m => `<option value="${m}" ${q.max == m ? 'selected' : ''}>${nf(m)} دج</option>`).join('')}</select></label>
         <label class="f"><span>من</span><input class="in" type="date" name="start" value="${start}" min="${today()}"></label>
@@ -243,7 +259,7 @@
         <button class="btn pri block">تطبيق</button> <a class="btn block mt" href="#/catalog" style="margin-top:8px">مسح</a>
       </form></aside>
       <div>
-        <div class="row between mb wrap-r"><div><h2 style="margin:0">${q.cat ? catById(q.cat).icon + ' ' + catById(q.cat).name : q.ids ? 'منتجات العرض' : 'كل المعدات'}</h2><span class="muted small">${list.length} نتيجة • ${dshort(start)} ← ${dshort(end)}</span></div>
+        <div class="row between mb wrap-r"><div><h2 style="margin:0">${q.cat ? ic(catById(q.cat).icon, 22) + ' ' + catById(q.cat).name : q.ids ? 'منتجات العرض' : 'كل المعدات'}</h2><span class="muted small">${list.length} نتيجة • ${dshort(start)} ← ${dshort(end)}</span></div>
           <div class="seg">${[['pop', 'الأكثر طلباً'], ['cheap', 'الأرخص'], ['rating', 'الأعلى تقييماً']].map(([k, t]) => `<a href="${qs({ sort: k })}" style="padding:6px 12px;border-radius:9px;font-weight:700;font-size:13px;${sort === k ? 'background:#fff;box-shadow:var(--sh)' : ''}">${t}</a>`).join('')}</div></div>
         <div class="eqgrid">${list.map(e => eqCard(e, q.camp)).join('') || '<div class="empty">لا توجد نتائج</div>'}</div>
       </div></div>`;
@@ -269,11 +285,11 @@
       <div class="small muted" style="padding-top:18px"><a href="#/catalog">المعدات</a> / <a href="#/catalog?cat=${c.id}">${c.name}</a> / ${esc(e.name)}</div>
       <div class="item-layout">
       <div>
-        <div class="bigpic" style="background:linear-gradient(135deg,${c.color}18,${c.color}35)">${e.icon}
-          ${br ? `<span class="badge" style="position:absolute;top:16px;inset-inline-start:16px;background:${br.color};color:#fff;font-size:13px;padding:4px 12px">شريك رسمي: ${esc(br.name)}</span>` : ''}
+        <div class="bigpic">${gallery(e)}
+          ${br ? `<span class="bigtag">${brandMark(br, 24)}</span>` : ''}
           ${e.heavy ? '<span class="badge d" style="position:absolute;top:16px;inset-inline-end:16px;font-size:13px;padding:4px 12px">📡 مجهزة بـ GPS + كفيل مطلوب</span>' : ''}</div>
         <h1 class="mt" style="font-size:30px">${esc(e.name)}</h1>
-        <div class="row wrap-r"><span class="muted" style="direction:ltr">${esc(e.nameFr || '')}</span>${e.reviewsCount ? starsH(e.rating) + ` <b>${e.rating}</b> <span class="muted small">(${e.reviewsCount} تقييم)</span>` : ''}<span class="badge">${c.icon} ${c.name}</span></div>
+        <div class="row wrap-r"><span class="muted" style="direction:ltr">${esc(e.nameFr || '')}</span>${e.ref ? `<span class="badge num">REF ${esc(e.ref)}</span>` : ''}${e.reviewsCount ? starsH(e.rating) + ` <b>${e.rating}</b> <span class="muted small">(${e.reviewsCount} تقييم)</span>` : ''}<span class="badge">${ic(c.icon)} ${c.name}</span></div>
         <p class="mt">${esc(e.description || '')}</p>
         <div class="card mt"><h3>المواصفات</h3><dl class="spec">
           <dt>المواصفات التقنية</dt><dd style="direction:ltr;text-align:right">${esc(e.specs || '—')}</dd>
@@ -283,7 +299,7 @@
           <dt>غرامة التأخير</dt><dd>${v.settings.lateMultiplier * 100}% من السعر اليومي عن كل يوم</dd></dl></div>
         <div class="card mt"><div class="row between"><h3 style="margin:0">التوفر خلال 30 يوماً</h3><div class="row tiny"><span class="badge g">متوفر</span><span class="badge y">وحدة واحدة</span><span class="badge r">محجوز</span></div></div>
           <div class="cal mt">${cal.map(d => `<div class="${d.free === 0 ? 'n' : d.free === 1 ? 'l' : 'f'}" title="${d.free} وحدات متاحة"><span class="num">${d.date.slice(8, 10)}/${d.date.slice(5, 7)}</span><br>${d.free}</div>`).join('')}</div></div>
-        ${br && e.salePrice ? `<div class="card mt" style="border:2px solid ${br.color}"><div class="row between wrap-r"><div><span class="badge" style="background:${br.color};color:#fff">جرّب قبل أن تشتري</span><h3 class="mt">أعجبتك؟ اشترها جديدة من ${esc(br.name)}</h3><p class="muted small" style="margin:0">سعر الشراء العام: ${money(e.salePrice)} — يحصل زبائن EQUIPGO على عرض خاص وخصم قيمة آخر كراء.</p></div><button class="btn dark" data-act="purchase" data-id="${e.id}">أريد عرض شراء</button></div></div>` : ''}
+        ${br ? `<div class="card mt" style="border:2px solid ${br.color}"><div class="row between wrap-r"><div>${brandMark(br, 28)}<h3 class="mt">جرّبتها وأعجبتك؟ اطلب عرض شراء من ${esc(br.name)}</h3><p class="muted small" style="margin:0">${esc(br.description || '')}${e.salePrice ? ' — سعر الشراء المرجعي: ' + money(e.salePrice) : ''}</p></div><button class="btn dark" data-act="purchase" data-id="${e.id}">أريد عرض شراء</button></div></div>` : ''}
         <div class="card mt"><h3>تقييمات الحرفيين (${reviews.length})</h3>
           ${reviews.slice(0, 6).map(r => `<div style="border-bottom:1px solid #F1F5F9;padding:10px 0"><div class="row between"><b>${esc(r.userName)}</b>${starsH(r.stars)}</div><div class="small">${esc(r.text)}</div><div class="tiny muted">${dshort(r.at.slice(0, 10))}</div></div>`).join('') || '<div class="muted small">كن أول من يقيّم هذه المعدة.</div>'}</div>
         ${similar.length ? `<h3 class="mt2">معدات مشابهة</h3><div class="eqgrid">${similar.map(x => eqCard(x)).join('')}</div>` : ''}
@@ -335,7 +351,7 @@
   function checkoutModal() {
     const v = V(), bk = S.bk, q = bk.quote, e = eqById(bk.equipmentId), me = v.me;
     const kycOk = me.kyc && me.kyc.status === 'verified';
-    modal(`<h2>تأكيد الحجز</h2><div class="muted small mb">${e.icon} ${esc(e.name)} • ${dshort(bk.start)} ← ${dshort(bk.end)} • ${q.days} أيام</div>
+    modal(`<h2>تأكيد الحجز</h2><div class="muted small mb">${ic(e.icon)} ${esc(e.name)} • ${dshort(bk.start)} ← ${dshort(bk.end)} • ${q.days} أيام</div>
       <form data-form="book">
       <div class="sect"><h4><i>1</i> التوصيل</h4>
         ${bk.deliveryMode === 'delivery' ? `<div class="grid g2" style="gap:10px"><label class="f"><span>العنوان في ${comAr(bk.commune)}</span><input class="in" name="address" required placeholder="الحي، الشارع، رقم البناية" maxlength="200"></label>
@@ -344,14 +360,10 @@
       <div class="sect"><h4><i>2</i> الهوية والعقد</h4>
         ${kycOk ? '<div class="badge g">✔ هويتك موثّقة</div>' : `<div class="badge y" style="white-space:normal">⚠ هويتك غير موثّقة: سيُراجع الحجز يدوياً وسيكون الضمان ×${q.depositFactor}. ${e.heavy ? '' : 'يمكنك المتابعة.'}</div> <a class="small" href="#/account?tab=kyc" data-act="closeModal">وثّق الآن</a>`}
         ${e.heavy ? `<div class="grid g3 mt" style="gap:8px"><label class="f"><span>اسم الكفيل</span><input class="in" name="gName" required></label><label class="f"><span>هاتف الكفيل</span><input class="in" name="gPhone" required></label><label class="f"><span>رقم هوية الكفيل</span><input class="in" name="gNin"></label></div>` : ''}
-        <div class="contract mt"><b>عقد كراء معدات رقم v2.1 — EQUIPGO</b><br>
-        1. يستأجر الزبون المعدة «${esc(e.name)}» من ${bk.start} إلى ${bk.end} مقابل ${nf(q.total)} دج.<br>
-        2. يدفع الزبون ضماناً قدره ${nf(q.deposit)} دج يُسترجع عند إرجاع المعدة سليمة وفي الوقت.<br>
-        3. كل يوم تأخير يُحتسب بغرامة ${v.settings.lateMultiplier * 100}% من السعر اليومي وتُخصم من الضمان.<br>
-        4. يلتزم الزبون باستعمال المعدة داخل ولاية باتنة. ${e.heavy ? 'المعدة مجهزة بجهاز تتبع GPS ويُعتبر إخراجها من الولاية خرقاً للعقد.' : ''}<br>
-        5. أي ضرر ناتج عن سوء الاستعمال يتحمله الزبون حسب تقرير الفحص عند الإرجاع.<br>
-        6. يُسلّم الزبون كود الاستلام للسائق شخصياً، ويُعدّ ذلك توقيعاً على محضر التسليم.<br>
-        7. في حال عدم الإرجاع، يحق لـ EQUIPGO اتخاذ الإجراءات القانونية وإدراج الزبون في القائمة السوداء.</div>
+        <div class="contract mt"><b>عقد كراء معدات — EQUIPGO</b><br>
+        1. يستأجر الزبون المعدة «${esc(e.name)}»${e.ref ? ' (' + esc(e.ref) + ')' : ''} من ${bk.start} إلى ${bk.end} مقابل ${nf(q.total)} دج، بضمان قدره ${nf(q.deposit)} دج.<br>
+        2. غرامة التأخير: ${v.settings.lateMultiplier * 100}% من السعر اليومي عن كل يوم.<br>
+        ${(CT().contract || []).map((x, k) => (k + 3) + '. ' + esc(x)).join('<br>')}</div>
         <label class="f mt"><span>التوقيع الإلكتروني (اكتب اسمك الكامل)</span><input class="in" name="contractName" required value="" placeholder="${esc(me.name)}"></label>
         <label class="check"><input type="checkbox" name="acceptTerms" required> قرأت العقد وأوافق على شروط الكراء وسياسة الضمان</label></div>
       <div class="sect"><h4><i>3</i> الدفع</h4>
@@ -375,7 +387,7 @@
       const list = (v.myBookings || []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       body = list.map(b => {
         const e = eqById(b.equipmentId); const si = STEPS.indexOf(b.status === 'ready' ? 'out_for_delivery' : b.status === 'closed' ? 'returned' : b.status);
-        return `<div class="card mb"><div class="row between wrap-r"><div class="row"><div style="font-size:38px">${e.icon}</div><div><b>${esc(e.name)}</b><div class="small muted"><span class="num">${b.code}</span> • ${dshort(b.start)} ← ${dshort(b.end)} • ${b.days} أيام • ${b.deliveryMode === 'delivery' ? '🚚 ' + comAr(b.commune) : '🏪 استلام'}</div></div></div><div style="text-align:left">${stBadge(b)}<div class="b mt" style="margin-top:4px">${money(b.total)}</div></div></div>
+        return `<div class="card mb"><div class="row between wrap-r"><div class="row"><div class="thumb">${pic(e, 'sm')}</div><div><b>${esc(e.name)}</b><div class="small muted"><span class="num">${b.code}</span> • ${dshort(b.start)} ← ${dshort(b.end)} • ${b.days} أيام • ${b.deliveryMode === 'delivery' ? '🚚 ' + comAr(b.commune) : '🏪 استلام'}</div></div></div><div style="text-align:left">${stBadge(b)}<div class="b mt" style="margin-top:4px">${money(b.total)}</div></div></div>
           ${['cancelled', 'rejected'].includes(b.status) ? '' : `<div class="stepper">${['مراجعة', 'تأكيد', 'توصيل', 'قيد الاستعمال', 'إرجاع'].map((s, i) => `<div class="${i <= si ? 'on' : ''}">${s}</div>`).join('')}</div>`}
           <div class="row wrap-r between">
             <div class="row wrap-r">${['confirmed', 'out_for_delivery', 'ready'].includes(b.status) ? `<div><div class="tiny muted">كود الاستلام — قدّمه للسائق فقط</div><span class="otp">${b.handoverOtp}</span></div>` : ''}
@@ -430,25 +442,18 @@
 
   // ---------- B2B / PARTNER PROGRAM ----------
   function b2b() {
-    const v = V();
+    const v = V(), ct = CT(), cs = v.stats.campaigns;
+    const ctr = cs.impressions ? (cs.clicks / cs.impressions * 100).toFixed(1) + '%' : '—';
     return `<section class="hero"><div class="wrap" style="grid-template-columns:1fr">
-      <div style="max-width:820px"><span class="badge b">🏭 برنامج شركاء EQUIPGO</span><h1 class="mt">قناة توزيع وتسويق جديدة<br>لمُصنّعي وموزّعي المعدات في الجزائر</h1>
-      <p class="lead">الحرفي الجزائري يجرّب قبل أن يشتري. نحن نضع منتجاتك بين يديه، نجمع البيانات، ونحوّله إلى زبون لك — بدون أن تتحمل تكاليف التخزين أو الإشهار التقليدي.</p></div></div></section>
+      <div style="max-width:860px"><span class="badge b">${ic('factory', 14)} برنامج شركاء EQUIPGO</span><h1 class="mt">${esc(ct.b2bTitle || '')}</h1>
+      <p class="lead">${esc(ct.b2bSub || '')}</p><div class="row wrap-r mt">${v.brands.map(b => brandMark(b, 30)).join('')}</div></div></div></section>
       <div class="wrap section">
-      <h2>4 نماذج شراكة مرنة</h2>
-      <div class="grid g4 mt">
-        ${[['📦', 'الإيداع (Consignment)', 'تزوّدنا بالمعدات، نُكريها ونقتسم المداخيل. منتجاتك تعمل وتُرى يومياً في الورشات.', 'اقتسام 25% – 35% من مداخيل الكراء'],
-          ['⭐', 'الظهور المموّل', 'منتجاتك في أعلى نتائج البحث، الصفحة الرئيسية، وإشعارات التطبيق للحرفيين المستهدفين.', 'اشتراك شهري أو بالحملة'],
-          ['🔁', 'جرّب قبل أن تشتري', 'كل زبون أعجبته المعدة يُرسَل لك كعميل محتمل مؤهل (Lead) مع موافقته وبياناته.', 'عمولة على كل بيع محقق'],
-          ['📊', 'تقارير بيانات السوق', 'ما الذي يطلبه الحرفيون؟ في أي بلدية؟ أي موسم؟ بيانات حقيقية لقرارات التوزيع.', 'تقرير شهري لكل شريك']]
-          .map(([i, t, d, p]) => `<div class="card sh"><div style="font-size:34px">${i}</div><h3>${t}</h3><p class="small muted">${d}</p><span class="badge y">${p}</span></div>`).join('')}
-      </div>
+      <h2>نماذج الشراكة</h2>
+      <div class="grid g4 mt">${(ct.b2bModels || []).map(m => `<div class="card sh"><span class="lic dark">${ic(m.i || 'box', 26)}</span><h3 class="mt">${esc(m.t)}</h3><p class="small muted">${esc(m.d)}</p>${m.p ? `<span class="badge y">${esc(m.p)}</span>` : ''}</div>`).join('')}</div>
       <div class="grid g2 mt2">
-        <div class="card"><h3>ما يحصل عليه الشريك مباشرة</h3><div class="small">
-          ✔ بوابة شريك خاصة: الكراءات، المداخيل، المشاهدات، النقرات والعملاء المحتملون لحظياً<br>✔ حماية كاملة لمنتجاتك: KYC، ضمان، عقد، GPS على المعدات الثقيلة<br>✔ صيانة دورية وتقارير حالة لكل وحدة بالرقم التسلسلي<br>✔ تقييمات حقيقية من الحرفيين لتحسين منتجاتك<br>✔ أكواد خصم وحملات خاصة بعلامتك<br>✔ توسع وطني: باتنة ← بسكرة، خنشلة، أم البواقي، سطيف، قسنطينة ← 58 ولاية</div></div>
-        <div class="card" style="background:var(--ink);color:#E2E8F0;border:none"><h3 style="color:#fff">أرقام الحملة النموذجية (VoltPro)</h3>
-          ${(() => { const c = v.campaigns.find(x => x.brandId === 'br_volt'); return c ? `<div class="grid g2 mt"><div><div style="font-size:30px;font-weight:900;color:var(--brand2)" class="num">${nf(4830)}</div><div class="small">ظهور</div></div><div><div style="font-size:30px;font-weight:900;color:var(--brand2)" class="num">12.7%</div><div class="small">نسبة النقر</div></div><div><div style="font-size:30px;font-weight:900;color:var(--brand2)" class="num">41</div><div class="small">كراء من الحملة</div></div><div><div style="font-size:30px;font-weight:900;color:var(--brand2)" class="num">3</div><div class="small">عملاء شراء محتملون</div></div></div><div class="tiny" style="opacity:.6;margin-top:10px">بيانات تجريبية توضيحية</div>` : ''; })()}
-        </div></div>
+        <div class="card"><h3>ما يحصل عليه الشريك</h3>${(ct.b2bBenefits || []).map(x => `<div class="small row" style="align-items:flex-start;margin:6px 0">${ic('check', 16, 'okc')}<span>${esc(x)}</span></div>`).join('')}</div>
+        <div class="card" style="background:var(--ink);color:#E2E8F0;border:none"><h3 style="color:#fff">أرقام المنصة الآن (من قاعدة البيانات)</h3>
+          <div class="grid g2 mt">${[['منتجات الشركاء', v.equipment.filter(e => e.brandId).length], ['وحدات في الأسطول', v.stats.units], ['ظهور الحملات', nf(cs.impressions)], ['نسبة النقر', ctr], ['حجوزات من الحملات', nf(cs.bookings)], ['عملاء شراء محتملون', nf(v.stats.leads)]].map(([k, val]) => `<div><div style="font-size:28px;font-weight:900;color:var(--brand2)" class="num">${val}</div><div class="small">${k}</div></div>`).join('')}</div></div></div>
       <div class="card sh mt2" id="contact"><h2>اطلب شراكة أو حساب مؤسسة</h2>
         <form data-form="contact" class="grid g2" style="gap:0 16px">
           <label class="f"><span>أنا</span><select class="in" name="kind"><option value="manufacturer">مُصنّع / موزّع معدات</option><option value="company">مؤسسة / مقاول</option><option value="other">آخر</option></select></label>
@@ -466,12 +471,12 @@
     const s = v.partnerStats, b = v.brand;
     const ctr = s.impressions ? (s.clicks / s.impressions * 100).toFixed(1) : 0;
     return `<div class="wrap" style="padding-top:24px">
-      <div class="card" style="background:linear-gradient(110deg,${b.color},#0E1726);color:#fff;border:none"><div class="row between wrap-r"><div><span class="badge" style="background:rgba(255,255,255,.2);color:#fff">بوابة الشريك • ${{ gold: 'شريك ذهبي', silver: 'شريك فضي', platinum: 'بلاتيني', prospect: 'قيد التفاوض' }[b.tier]}</span><h1 style="color:#fff;margin-top:8px">${esc(b.name)}</h1><div style="opacity:.8">${esc(b.tagline)} • نموذج: ${{ consignment: 'إيداع واقتسام', sponsored: 'ظهور مموّل', trial: 'جرّب واشترِ' }[b.model] || b.model} • عمولة ${b.commission}%</div></div><button class="btn" data-act="print" style="color:var(--ink)">🖨 طباعة التقرير</button></div></div>
+      <div class="card" style="background:linear-gradient(110deg,${b.color},#0E1726);color:#fff;border:none"><div class="row between wrap-r"><div><span class="badge" style="background:rgba(255,255,255,.2);color:#fff">بوابة الشريك • ${{ gold: 'شريك ذهبي', silver: 'شريك فضي', platinum: 'بلاتيني', prospect: 'قيد التفاوض' }[b.tier]}</span><div class="pbrand">${brandMark(b, 40)}</div><div style="opacity:.8">${esc(b.tagline)} • نموذج: ${{ consignment: 'إيداع واقتسام', sponsored: 'ظهور مموّل', trial: 'جرّب واشترِ' }[b.model] || b.model} • عمولة ${b.commission}%</div></div><button class="btn" data-act="print" style="color:var(--ink)">🖨 طباعة التقرير</button></div></div>
       <div class="grid g4 mt">
         ${[['كراءات منتجاتك', nf(s.rentals)], ['أيام استعمال فعلي', nf(s.rentalDays)], ['مداخيل الكراء', money(s.revenue)], ['حصتك المقدّرة', money(s.revenue * b.commission / 100)], ['زبائن فريدون', nf(s.uniqueCustomers) + ` <small class="muted">(${s.companies} مؤسسات)</small>`], ['مشاهدات المنتجات', nf(s.views)], ['ظهور / نقرات الحملات', '<span class="num">' + nf(s.impressions) + ' / ' + nf(s.clicks) + '</span>' + ` <small class="muted">CTR ${ctr}%</small>`], ['عملاء شراء محتملون', nf(s.leads) + ` <small style="color:var(--green)">${s.leadsWon} بيع = ${money(s.salesFromLeads)}</small>`]]
           .map(([k, val]) => `<div class="kpi"><span>${k}</span><b>${val}</b></div>`).join('')}</div>
       <div class="grid g2 mt"><div class="card"><h3>أداء المنتجات</h3><div class="tbl"><table class="t"><tr><th>المنتج</th><th>كراءات</th><th>أيام</th><th>مداخيل</th><th>تقييم</th><th>Leads</th></tr>
-        ${s.byEquipment.map(e => `<tr><td>${e.icon} ${esc(e.name)}</td><td>${e.rentals}</td><td>${e.days}</td><td>${money(e.revenue)}</td><td>${e.reviews ? '⭐ ' + e.rating : '—'}</td><td>${e.leads}</td></tr>`).join('')}</table></div></div>
+        ${s.byEquipment.map(e => `<tr><td>${ic(e.icon)} ${esc(e.name)}</td><td>${e.rentals}</td><td>${e.days}</td><td>${money(e.revenue)}</td><td>${e.reviews ? '⭐ ' + e.rating : '—'}</td><td>${e.leads}</td></tr>`).join('')}</table></div></div>
         <div class="card"><h3>الطلب حسب البلدية</h3>${hbars(Object.entries(s.byCommune).map(([k, n]) => ({ name: comAr(k), n })).sort((a, c) => c.n - a.n), 'n', null, b.color)}</div></div>
       <div class="card mt"><h3>العملاء المحتملون للشراء (بموافقتهم)</h3><div class="tbl"><table class="t"><tr><th>التاريخ</th><th>الاسم</th><th>الهاتف</th><th>البلدية</th><th>المنتج</th><th>ملاحظة</th><th>الحالة</th></tr>
         ${v.leads.map(l => `<tr><td>${dshort(l.at.slice(0, 10))}</td><td>${esc(l.name)}</td><td class="num">${esc(l.phone)}</td><td>${comAr(l.commune)}</td><td>${esc(eqById(l.equipmentId).name)}</td><td class="small">${esc(l.note || '')}</td><td><select class="in" style="padding:4px 8px" data-live="lead" data-id="${l.id}">${[['new', 'جديد'], ['contacted', 'تم الاتصال'], ['won', 'تم البيع'], ['lost', 'لم يتم']].map(([k, n]) => `<option value="${k}" ${l.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select></td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا يوجد بعد</td></tr>'}</table></div></div>
@@ -487,13 +492,13 @@
     ['h', 'التشغيل'], ['', '📊', 'لوحة القيادة'], ['bookings', '📋', 'الحجوزات', a => a.kpis.pending], ['delivery', '🚚', 'التوصيل والفرز', a => a.kpis.toDeliver], ['gps', '📡', 'تتبع GPS', a => a.kpis.openIncidents],
     ['h', 'الأصول والزبائن'], ['inventory', '🧰', 'المخزون والوحدات'], ['clients', '👥', 'الزبائن', a => a.kpis.kycPending], ['protection', '🛡️', 'مركز الحماية', a => a.kpis.overdue],
     ['h', 'النمو'], ['partners', '🤝', 'الشركاء المُصنّعون', a => (a.contacts || []).filter(c => c.status === 'new').length + a.campaigns.filter(c => c.status === 'review').length], ['marketing', '📣', 'التسويق'], ['reports', '📈', 'التقارير'], ['expansion', '🗺️', 'التوسع الوطني'],
-    ['h', 'النظام'], ['audit', '🧾', 'سجل العمليات'], ['settings', '⚙️', 'الإعدادات']
+    ['h', 'النظام'], ['content', '📄', 'محتوى الموقع'], ['accounts', '👥', 'الحسابات'], ['audit', '🧾', 'سجل العمليات'], ['settings', '⚙️', 'الإعدادات']
   ];
   function adminPage(r) {
     const v = V(); if (!v.me) return needLogin('admin');
     if (v.me.role !== 'admin') return '<div class="wrap empty">غير مسموح</div>';
     const a = v.admin, sec = r.parts[1] || '';
-    const fn = { '': aDash, bookings: aBookings, delivery: aDelivery, gps: aGps, inventory: aInventory, clients: aClients, protection: aProtection, partners: aPartners, marketing: aMarketing, reports: aReports, expansion: aExpansion, audit: aAudit, settings: aSettings }[sec] || aDash;
+    const fn = { '': aDash, bookings: aBookings, delivery: aDelivery, gps: aGps, inventory: aInventory, clients: aClients, protection: aProtection, partners: aPartners, marketing: aMarketing, reports: aReports, expansion: aExpansion, audit: aAudit, settings: aSettings, content: aContent, accounts: aAccounts }[sec] || aDash;
     return `<div class="admin"><aside class="side">${ADMIN_NAV.map(n => n[0] === 'h' ? `<h6>${n[1]}</h6>` : `<a href="#/admin/${n[0]}" class="${sec === n[0] ? 'on' : ''}"><span>${n[1]}</span>${n[2]}${n[3] && n[3](a) ? `<span class="cnt">${n[3](a)}</span>` : ''}</a>`).join('')}</aside>
       <main class="main-a">${fn(a, r)}</main></div>`;
   }
@@ -501,7 +506,7 @@
   const ttl = (t, sub, right) => `<div class="row between wrap-r mb"><div><h1 style="margin:0;font-size:26px">${t}</h1>${sub ? `<div class="muted small">${sub}</div>` : ''}</div><div class="row wrap-r">${right || ''}</div></div>`;
   function bookingRow(b) {
     const e = eqById(b.equipmentId), u = userById(b.userId);
-    return `<tr data-act="bookingAdmin" data-id="${b.id}" style="cursor:pointer"><td class="num b">${b.code}</td><td>${esc(u.name)}<br>${tierBadge(u.trustScore)}</td><td>${e.icon} ${esc(e.name)}</td><td>${dshort(b.start)} ← ${dshort(b.end)}<div class="tiny muted">${b.days} أيام</div></td><td>${b.deliveryMode === 'delivery' ? '🚚 ' + comAr(b.commune) : '🏪 وكالة'}</td><td>${money(b.total)}</td><td>${money(b.deposit)}<div class="tiny muted">${{ pending: 'لم يُحصّل', held: 'محجوز', released: 'مُسترجع', partial: 'جزئي', withheld: 'مُصادَر' }[b.payment.depositStatus] || ''}</div></td><td>${stBadge(b)} ${flagsH(b)}</td></tr>`;
+    return `<tr data-act="bookingAdmin" data-id="${b.id}" style="cursor:pointer"><td class="num b">${b.code}</td><td>${esc(u.name)}<br>${tierBadge(u.trustScore)}</td><td>${ic(e.icon)} ${esc(e.name)}</td><td>${dshort(b.start)} ← ${dshort(b.end)}<div class="tiny muted">${b.days} أيام</div></td><td>${b.deliveryMode === 'delivery' ? '🚚 ' + comAr(b.commune) : '🏪 وكالة'}</td><td>${money(b.total)}</td><td>${money(b.deposit)}<div class="tiny muted">${{ pending: 'لم يُحصّل', held: 'محجوز', released: 'مُسترجع', partial: 'جزئي', withheld: 'مُصادَر' }[b.payment.depositStatus] || ''}</div></td><td>${stBadge(b)} ${flagsH(b)}</td></tr>`;
   }
   const bookingTable = list => `<div class="tbl"><table class="t"><tr><th>الكود</th><th>الزبون</th><th>المعدة</th><th>الفترة</th><th>التوصيل</th><th>المبلغ</th><th>الضمان</th><th>الحالة</th></tr>${list.map(bookingRow).join('') || '<tr><td colspan="8" class="empty">لا توجد حجوزات</td></tr>'}</table></div>`;
 
@@ -510,7 +515,7 @@
     const overdue = a.bookings.filter(isOverdue), dueToday = a.bookings.filter(b => b.status === 'active' && b.end === t);
     return ttl('لوحة القيادة', 'ولاية باتنة • ' + dshort(t), `<a class="btn" href="#/admin/reports">التقارير</a><a class="btn pri" href="#/admin/bookings">إدارة الحجوزات</a>`) +
       `<div class="grid g4">${kpi('مداخيل الشهر', money(k.revenueMonth), k.bookingsMonth + ' حجز هذا الشهر')}${kpi('كراءات جارية', k.active, 'استغلال الأسطول ' + k.utilization + '%')}${kpi('حجوزات متأخرة', k.overdue, 'تتطلب تصعيداً', k.overdue > 0)}${kpi('ضمانات محجوزة', money(k.depositsHeld), 'سيولة مؤمَّنة')}
-        ${kpi('إرجاع في الوقت', k.returnRate + '%', 'مؤشر الحماية')}${kpi('متوسط التقييم', '⭐ ' + k.avgRating, 'رضا الزبائن')}${kpi('زبائن', k.clients, k.companies + ' مؤسسات')}${kpi('عملاء شراء للشركاء', k.leads, 'Lead generation')}</div>
+        ${kpi('إرجاع في الوقت', a.bookings.some(b => b.returnInfo) ? k.returnRate + '%' : '—', 'مؤشر الحماية')}${kpi('متوسط التقييم', k.avgRating ? '⭐ ' + k.avgRating : '—', 'رضا الزبائن')}${kpi('زبائن', k.clients, k.companies + ' مؤسسات')}${kpi('عملاء شراء للشركاء', k.leads, 'Lead generation')}</div>
       <div class="grid g2 mt" style="grid-template-columns:1.6fr 1fr"><div class="card"><div class="row between"><h3 style="margin:0">مداخيل آخر 30 يوماً</h3><b>${money(k.series.reduce((s, d) => s + d.revenue, 0))}</b></div>${barChart(k.series, 'revenue')}</div>
         <div class="card"><h3>⚡ يتطلب انتباهك</h3>
           ${overdue.map(b => `<div class="row between small" style="padding:6px 0;border-bottom:1px solid #F1F5F9"><span>🔴 ${esc(eqById(b.equipmentId).name)} — ${esc(userById(b.userId).name)}</span><button class="btn sm bad" data-act="bookingAdmin" data-id="${b.id}">متأخر ${C.diffDays(b.end, t)} ي</button></div>`).join('')}
@@ -554,7 +559,7 @@
     if (b.status === 'returned') actions = `<button class="btn dark" data-act="aClose" data-id="${b.id}">إغلاق الملف</button>`;
     modal(`<div class="row between wrap-r"><div><h2 style="margin:0">حجز <span class="num">${b.code}</span></h2><div class="muted small">أنشئ ${dtime(b.createdAt)}</div></div><div>${stBadge(b)} ${flagsH(b)}</div></div>
       <div class="grid g3 mt"><div class="card"><div class="tiny muted b">الزبون</div><b>${esc(u.name)}</b><div class="small num">${esc(u.phone || '')}</div>${tierBadge(u.trustScore)} <span class="badge ${u.kyc && u.kyc.status === 'verified' ? 'g' : 'y'}">KYC: ${u.kyc ? u.kyc.status : '—'}</span>${u.accountType === 'company' ? '<div class="tiny mt">🏢 ' + esc(u.company) + '</div>' : ''}</div>
-        <div class="card"><div class="tiny muted b">المعدة</div><b>${e.icon} ${esc(e.name)}</b><div class="small num">${esc(unit.serial || '')}</div>${unit.gps ? `<span class="badge d">📡 ${unit.gps.trackerId}</span>` : ''}</div>
+        <div class="card"><div class="tiny muted b">المعدة</div><b>${ic(e.icon)} ${esc(e.name)}</b><div class="small num">${esc(unit.serial || '')}</div>${unit.gps ? `<span class="badge d">📡 ${unit.gps.trackerId}</span>` : ''}</div>
         <div class="card"><div class="tiny muted b">التوصيل</div><b>${b.deliveryMode === 'delivery' ? '🚚 ' + comAr(b.commune) : '🏪 استلام من الوكالة'}</b><div class="small">${esc(b.address || '')}</div><div class="small">السائق: ${b.driver ? esc((a.drivers.find(d => d.id === b.driver) || {}).name) : '—'}</div></div></div>
       <div class="grid g2 mt"><div class="card"><div class="tiny muted b">المالية</div>
         <div class="qline"><span>${nf(q.rate)} × ${b.days}</span><span>${money(q.base)}</span></div>${q.durationDiscount ? `<div class="qline"><span>خصم المدة</span><span>-${money(q.durationDiscount)}</span></div>` : ''}${q.promoDiscount ? `<div class="qline"><span>كود ${esc(q.promoCode)}</span><span>-${money(q.promoDiscount)}</span></div>` : ''}${q.deliveryFee ? `<div class="qline"><span>توصيل</span><span>${money(q.deliveryFee)}</span></div>` : ''}
@@ -572,7 +577,7 @@
     const transit = a.bookings.filter(b => ['out_for_delivery', 'ready'].includes(b.status));
     const returns = a.bookings.filter(b => b.status === 'active' && b.end <= tm).sort((x, y) => x.end.localeCompare(y.end));
     const closed = a.bookings.filter(b => b.status === 'returned');
-    const tk = b => { const e = eqById(b.equipmentId), u = userById(b.userId), d = a.drivers.find(x => x.id === b.driver); return `<div class="tk" data-act="bookingAdmin" data-id="${b.id}"><div class="row between"><b>${e.icon} ${esc(e.name)}</b>${b.start === t ? '<span class="badge r">اليوم</span>' : b.start === tm ? '<span class="badge y">غداً</span>' : ''}</div><div class="tiny muted">${esc(u.name)} • ${b.deliveryMode === 'delivery' ? '📍 ' + comAr(b.commune) : '🏪 وكالة'} • ${dshort(b.status === 'active' ? b.end : b.start)}</div><div class="tiny">${d ? '🚚 ' + esc(d.name) : b.deliveryMode === 'delivery' ? '<span style="color:var(--red)">⚠ بدون سائق</span>' : ''} ${isOverdue(b) ? '<span class="badge r">متأخر</span>' : ''}</div></div>`; };
+    const tk = b => { const e = eqById(b.equipmentId), u = userById(b.userId), d = a.drivers.find(x => x.id === b.driver); return `<div class="tk" data-act="bookingAdmin" data-id="${b.id}"><div class="row between"><b>${ic(e.icon)} ${esc(e.name)}</b>${b.start === t ? '<span class="badge r">اليوم</span>' : b.start === tm ? '<span class="badge y">غداً</span>' : ''}</div><div class="tiny muted">${esc(u.name)} • ${b.deliveryMode === 'delivery' ? '📍 ' + comAr(b.commune) : '🏪 وكالة'} • ${dshort(b.status === 'active' ? b.end : b.start)}</div><div class="tiny">${d ? '🚚 ' + esc(d.name) : b.deliveryMode === 'delivery' ? '<span style="color:var(--red)">⚠ بدون سائق</span>' : ''} ${isOverdue(b) ? '<span class="badge r">متأخر</span>' : ''}</div></div>`; };
     // sorting by zone / route (nearest neighbour from depot)
     const deliveries = a.bookings.filter(b => b.deliveryMode === 'delivery' && (['confirmed', 'out_for_delivery'].includes(b.status) && b.start <= tm || (b.status === 'active' && b.end <= tm)));
     const byDriver = a.drivers.map(d => {
@@ -588,7 +593,7 @@
       <h2 class="mt2">🧭 الفرز حسب المسار (اليوم وغداً)</h2><p class="muted small">ترتيب تلقائي للمحطات انطلاقاً من مستودع باتنة (أقرب محطة أولاً) لتقليل الوقود والوقت.</p>
       ${unassigned.length ? `<div class="card mb" style="border-color:#FCA5A5"><b style="color:var(--red)">⚠ ${unassigned.length} عمليات بدون سائق:</b> ${unassigned.map(b => `<a class="badge r" data-act="bookingAdmin" data-id="${b.id}" style="cursor:pointer">${b.code} • ${comAr(b.commune)}</a>`).join(' ')}</div>` : ''}
       <div class="grid g3">${byDriver.map(({ d, route, km }) => `<div class="card"><div class="row between"><div><b>🚚 ${esc(d.name)}</b><div class="tiny muted">${esc(d.vehicle)} • <span class="num">${esc(d.phone)}</span></div></div><span class="badge b">${route.length} محطات • ${km} كم</span></div><div class="tiny muted">المنطقة: ${esc(d.zone)}</div>
-        <div class="timeline mt"><div><b>🏭 المستودع — باتنة</b></div>${route.map(({ b, c }, i) => `<div><b>${i + 1}. ${c.ar}</b> — ${b.status === 'active' ? '📥 استرجاع' : '📦 توصيل'} ${eqById(b.equipmentId).icon} ${esc(eqById(b.equipmentId).name)}<div class="tiny muted">${esc(userById(b.userId).name)} • ${esc(b.address || '')} • ${b.deliverySlot === 'afternoon' ? 'مساءً' : 'صباحاً'}</div></div>`).join('')}<div><b>🏭 العودة للمستودع</b></div></div></div>`).join('')}</div>`;
+        <div class="timeline mt"><div><b>🏭 المستودع — باتنة</b></div>${route.map(({ b, c }, i) => `<div><b>${i + 1}. ${c.ar}</b> — ${b.status === 'active' ? '📥 استرجاع' : '📦 توصيل'} ${ic(eqById(b.equipmentId).icon)} ${esc(eqById(b.equipmentId).name)}<div class="tiny muted">${esc(userById(b.userId).name)} • ${esc(b.address || '')} • ${b.deliverySlot === 'afternoon' ? 'مساءً' : 'صباحاً'}</div></div>`).join('')}<div><b>🏭 العودة للمستودع</b></div></div></div>`).join('')}</div>`;
   }
 
   // ---------- GPS ----------
@@ -597,8 +602,9 @@
   function aGps(a) {
     const tracked = a.units.filter(u => u.gps);
     S.after.push(startGps);
+    const simBtn = `<button class="btn sm ${S.gpsSim ? 'bad' : ''}" data-act="gpsSim">${S.gpsSim ? 'إيقاف المحاكاة' : 'تشغيل المحاكاة'}</button>`;
     const poly = V().geofence.map(([la, ln]) => px(la, ln).join(',')).join(' ');
-    return ttl('تتبع GPS والسياج الجغرافي', tracked.length + ' أجهزة تتبع نشطة • تحديث كل 3 ثوانٍ (محاكاة لأجهزة Teltonika FMB / Concox)', '<span class="badge g">● مباشر</span>') +
+    return ttl('تتبع GPS والسياج الجغرافي', tracked.length + ' وحدة مزودة بجهاز تتبع • المواقع تُستقبل من الأجهزة عبر POST /api/gps (Teltonika / Concox) وتُخزَّن في قاعدة البيانات', simBtn) +
       `<div class="grid" style="grid-template-columns:1.5fr 1fr;gap:16px"><div class="map"><svg viewBox="0 0 ${MAPW} ${MAPH}" id="gpsMap">
         <polygon points="${poly}" fill="#FFFFFF88" stroke="#0F766E" stroke-width="2.5" stroke-dasharray="8 6"/>
         <text x="${MAPW - 20}" y="30" font-size="16" font-weight="800" fill="#0F766E">حدود ولاية باتنة (السياج الجغرافي)</text>
@@ -613,21 +619,22 @@
     g.innerHTML = tracked.map(u => {
       const [x, y] = px(u.gps.lat, u.gps.lng); const b = a.bookings.find(k => k.unitId === u.id && k.status === 'active');
       const col = !u.gps.inFence ? '#DC2626' : b ? '#F5A400' : '#16A34A';
-      return `${!u.gps.inFence ? `<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#DC2626" stroke-width="2" class="pulse"/>` : ''}<circle cx="${x}" cy="${y}" r="8" fill="${col}" stroke="#fff" stroke-width="2.5"><title>${u.serial}</title></circle><text x="${x}" y="${y + 22}" font-size="11" text-anchor="middle" font-weight="800" fill="${col}">${eqById(u.equipmentId).icon} ${u.serial.slice(-7)}</text>`;
+      return `${!u.gps.inFence ? `<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#DC2626" stroke-width="2" class="pulse"/>` : ''}<circle cx="${x}" cy="${y}" r="8" fill="${col}" stroke="#fff" stroke-width="2.5"><title>${u.serial}</title></circle><text x="${x}" y="${y + 22}" font-size="11" text-anchor="middle" font-weight="800" fill="${col}">${u.serial.slice(-7)}</text>`;
     }).join('');
-    list.innerHTML = tracked.map(u => {
+    list.innerHTML = DEEMOJI(tracked.map(u => {
       const e = eqById(u.equipmentId), b = a.bookings.find(k => k.unitId === u.id && k.status === 'active'), gp = u.gps;
-      return `<div class="notif" style="${!gp.inFence ? 'background:#FEF2F2' : ''}"><div class="row between"><b>${e.icon} ${esc(e.name)}</b>${!gp.inFence ? '<span class="badge r">🚨 خارج الولاية</span>' : b ? '<span class="badge y">مُستأجرة</span>' : '<span class="badge g">في المستودع</span>'}</div>
+      return `<div class="notif" style="${!gp.inFence ? 'background:#FEF2F2' : ''}"><div class="row between"><b>${ic(e.icon)} ${esc(e.name)}</b>${!gp.inFence ? '<span class="badge r">🚨 خارج الولاية</span>' : b ? '<span class="badge y">مُستأجرة</span>' : '<span class="badge g">في المستودع</span>'}</div>
         <div class="tiny muted num">${u.serial} • ${gp.trackerId} • ${gp.lat.toFixed(4)}, ${gp.lng.toFixed(4)}</div>
         <div class="row tiny" style="gap:12px">🔋 ${Math.round(gp.battery)}% • 🚀 ${gp.speed || 0} كم/س • ⏱ ${gp.engineHours || 0} ساعة تشغيل ${b ? '• 👤 ' + esc(userById(b.userId).name) : ''}</div></div>`;
-    }).join('');
+    }).join('') || '<div class="empty">لا توجد وحدات مزودة بجهاز تتبع. فعّل GPS من «المخزون والوحدات».</div>');
   }
   function startGps() {
     drawGps(); clearInterval(S.gpsTimer);
     S.gpsTimer = setInterval(async () => {
       if (!document.getElementById('gpsMap')) { clearInterval(S.gpsTimer); return; }
+      if (!S.gpsSim) return;
       try { const r = await API.call('gpsTick', {}); S.view = r.view; drawGps(); if (r.result && r.result.length) { toast('🚨 إنذار: ' + r.result.join(', ') + ' خرجت من ولاية باتنة!', 'err'); render(); } } catch (e) { }
-    }, 3000);
+    }, 5000);
   }
 
   // ---------- inventory ----------
@@ -635,27 +642,36 @@
     const v = V();
     return ttl('المخزون والوحدات', v.equipment.length + ' نوع • ' + a.units.length + ' وحدة مرقّمة', '<button class="btn pri" data-act="eqEdit">+ إضافة معدة</button>') +
       `<div class="tbl"><table class="t"><tr><th>المعدة</th><th>الفئة</th><th>العلامة</th><th>سعر/يوم</th><th>الضمان</th><th>الوحدات</th><th>متاح</th><th>مؤجر</th><th>صيانة</th><th>تقييم</th><th>مشاهدات</th><th></th></tr>
-      ${v.equipment.map(e => { const us = a.units.filter(u => u.equipmentId === e.id); const br = e.brandId && brandById(e.brandId); return `<tr><td>${e.icon} <b>${esc(e.name)}</b>${e.heavy ? ' <span class="badge d">GPS</span>' : ''}</td><td class="small">${catById(e.categoryId).name}</td><td>${br ? `<span class="badge" style="background:${br.color};color:#fff">${esc(br.name)}</span>` : '<span class="muted small">EQUIPGO</span>'}</td><td>${money(e.dailyPrice)}</td><td>${money(e.deposit)}</td><td>${us.length}</td><td style="color:var(--green)" class="b">${us.filter(u => u.status === 'available').length}</td><td>${us.filter(u => ['rented', 'reserved'].includes(u.status)).length}</td><td style="color:#B45309">${us.filter(u => u.status === 'maintenance').length}</td><td>${e.reviewsCount ? '⭐ ' + e.rating : '—'}</td><td>${nf(e.views)}</td><td><button class="btn sm" data-act="units" data-id="${e.id}">الوحدات</button> <button class="btn sm" data-act="eqEdit" data-id="${e.id}">تعديل</button></td></tr>`; }).join('')}</table></div>`;
+      ${v.equipment.map(e => { const us = a.units.filter(u => u.equipmentId === e.id); const br = e.brandId && brandById(e.brandId); return `<tr><td>${ic(e.icon)} <b>${esc(e.name)}</b>${e.heavy ? ' <span class="badge d">GPS</span>' : ''}</td><td class="small">${catById(e.categoryId).name}</td><td>${br ? `<span class="badge" style="background:${br.color};color:#fff">${esc(br.name)}</span>` : '<span class="muted small">EQUIPGO</span>'}</td><td>${money(e.dailyPrice)}</td><td>${money(e.deposit)}</td><td>${us.length}</td><td style="color:var(--green)" class="b">${us.filter(u => u.status === 'available').length}</td><td>${us.filter(u => ['rented', 'reserved'].includes(u.status)).length}</td><td style="color:#B45309">${us.filter(u => u.status === 'maintenance').length}</td><td>${e.reviewsCount ? '⭐ ' + e.rating : '—'}</td><td>${nf(e.views)}</td><td><button class="btn sm" data-act="units" data-id="${e.id}">الوحدات</button> <button class="btn sm" data-act="eqEdit" data-id="${e.id}">تعديل</button></td></tr>`; }).join('')}</table></div>`;
   }
   function unitsModal(id) {
     const a = V().admin, e = eqById(id), us = a.units.filter(u => u.equipmentId === id);
     const ST = { available: ['متاحة', 'g'], rented: ['مؤجرة', 't'], reserved: ['محجوزة', 'b'], maintenance: ['صيانة', 'y'], retired: ['خارج الخدمة', 'r'] };
-    modal(`<h2>${e.icon} ${esc(e.name)} — الوحدات</h2><div class="tbl"><table class="t"><tr><th>الرقم التسلسلي</th><th>الحالة</th><th>الوضع الفني</th><th>عدد الكراءات</th><th>GPS</th><th></th></tr>
+    modal(`<h2>${ic(e.icon)} ${esc(e.name)} — الوحدات</h2><div class="tbl"><table class="t"><tr><th>الرقم التسلسلي</th><th>الحالة</th><th>الوضع الفني</th><th>عدد الكراءات</th><th>GPS</th><th></th></tr>
       ${us.map(u => `<tr><td class="num b">${u.serial}</td><td><span class="badge ${ST[u.status][1]}">${ST[u.status][0]}</span></td><td>${'★'.repeat(u.condition || 0)}</td><td>${u.rentals || 0}</td><td>${u.gps ? `<span class="badge d">${u.gps.trackerId}</span>` : `<button class="btn sm" data-act="unitSet" data-id="${u.id}" data-gps="1">+ تركيب GPS</button>`}</td>
       <td>${u.status === 'available' ? `<button class="btn sm" data-act="unitSet" data-id="${u.id}" data-st="maintenance">🔧 صيانة</button>` : u.status === 'maintenance' ? `<button class="btn sm ok" data-act="unitSet" data-id="${u.id}" data-st="available">✔ جاهزة</button>` : ''}</td></tr>`).join('')}</table></div>
       <button class="btn mt" data-act="addUnit" data-id="${id}">+ إضافة وحدة جديدة</button>`, true);
   }
   function eqEditModal(id) {
-    const v = V(), e = id ? eqById(id) : { name: '', nameFr: '', categoryId: 'drill', dailyPrice: 1000, deposit: 8000, icon: '🔧', specs: '', description: '', accessories: '' };
-    modal(`<h2>${id ? 'تعديل معدة' : 'إضافة معدة جديدة'}</h2><form data-form="eqSave" data-id="${id || ''}">
-      <div class="grid g2" style="gap:0 12px"><label class="f"><span>الاسم بالعربية</span><input class="in" name="name" required value="${esc(e.name)}"></label><label class="f"><span>الاسم بالفرنسية</span><input class="in" name="nameFr" value="${esc(e.nameFr)}"></label>
-      <label class="f"><span>الفئة</span><select class="in" name="categoryId">${v.categories.map(c => `<option value="${c.id}" ${e.categoryId === c.id ? 'selected' : ''}>${c.icon} ${c.name}</option>`).join('')}</select></label>
-      <label class="f"><span>العلامة / الشريك</span><select class="in" name="brandId"><option value="">EQUIPGO (ملك المؤسسة)</option>${V().admin.brands.map(b => `<option value="${b.id}" ${e.brandId === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+    const v = V(), e = id ? eqById(id) : { name: '', nameFr: '', ref: '', categoryId: 'drill', dailyPrice: 1000, deposit: 8000, icon: '', specs: '', description: '', accessories: '', images: [] };
+    S.editImages = (e.images || []).slice();
+    modal(`<h2>${id ? 'تعديل منتج' : 'إضافة منتج جديد'}</h2><form data-form="eqSave" data-id="${id || ''}">
+      <div class="sect"><h4>${ic('image')} صور المنتج (تُخزَّن في قاعدة البيانات)</h4>
+        <div class="imgs" id="imgList">${imgListHtml()}</div>
+        ${API.canUpload() ? `<label class="btn mt">${ic('plus')} رفع صور (JPEG / PNG / WebP)<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-upload="eq" hidden></label><div class="tiny muted mt">استعمل الصور الرسمية من ملف الوسائط (Media kit) الذي يرسله الشريك. أول صورة هي الصورة الرئيسية.</div>` : '<div class="small muted">رفع الصور متاح لمالك المنصة ومحرّريها.</div>'}</div>
+      <div class="grid g2" style="gap:0 12px"><label class="f"><span>الاسم بالعربية</span><input class="in" name="name" required value="${esc(e.name)}"></label><label class="f"><span>الاسم التجاري (بالفرنسية)</span><input class="in" name="nameFr" value="${esc(e.nameFr)}"></label>
+      <label class="f"><span>مرجع المُصنّع</span><input class="in num" name="ref" value="${esc(e.ref || '')}" placeholder="TH110286"></label>
+      <label class="f"><span>الفئة</span><select class="in" name="categoryId">${v.categories.map(c => `<option value="${c.id}" ${e.categoryId === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
+      <label class="f"><span>العلامة / الشريك</span><select class="in" name="brandId"><option value="">أسطول EQUIPGO</option>${V().admin.brands.map(b => `<option value="${b.id}" ${e.brandId === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+      <label class="f"><span>الأيقونة البديلة (عند غياب الصورة)</span><select class="in" name="icon"><option value="">حسب الفئة</option>${['drill', 'sds', 'breaker', 'grinder', 'saw', 'sander', 'router', 'laser', 'measure', 'impact', 'mixer', 'plate', 'tile', 'welder', 'generator', 'compressor', 'washer', 'scaffold', 'ladder', 'wrench', 'loader'].map(k => `<option value="${k}" ${e.icon === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
       <label class="f"><span>السعر اليومي (دج)</span><input class="in" type="number" name="dailyPrice" value="${e.dailyPrice}" required></label><label class="f"><span>مبلغ الضمان (دج)</span><input class="in" type="number" name="deposit" value="${e.deposit}" required></label>
-      <label class="f"><span>سعر البيع لدى الشريك (اختياري)</span><input class="in" type="number" name="salePrice" value="${e.salePrice || ''}"></label><label class="f"><span>أيقونة</span><input class="in" name="icon" value="${esc(e.icon)}" maxlength="8"></label></div>
+      <label class="f"><span>سعر البيع لدى الشريك (اختياري)</span><input class="in" type="number" name="salePrice" value="${e.salePrice || ''}"></label></div>
       <label class="f"><span>المواصفات</span><input class="in" name="specs" value="${esc(e.specs)}"></label><label class="f"><span>الملحقات</span><input class="in" name="accessories" value="${esc(e.accessories)}"></label><label class="f"><span>الوصف</span><textarea class="in" name="description">${esc(e.description)}</textarea></label>
       <div class="row wrap-r"><label class="check"><input type="checkbox" name="heavy" ${e.heavy ? 'checked' : ''}> معدة ثقيلة (GPS + كفيل)</label><label class="check"><input type="checkbox" name="featured" ${e.featured ? 'checked' : ''}> مميزة في الرئيسية</label>${!id ? '<label class="f" style="margin:0"><span>عدد الوحدات</span><input class="in" type="number" name="addUnits" value="2" min="0" max="50" style="width:90px"></label>' : ''}</div>
-      <div class="row mt"><button class="btn pri">حفظ</button>${id ? `<button type="button" class="btn bad" data-act="eqDelete" data-id="${id}">حذف</button>` : ''}</div></form>`);
+      <div class="row mt"><button class="btn pri">حفظ في قاعدة البيانات</button>${id ? `<button type="button" class="btn bad" data-act="eqDelete" data-id="${id}">حذف</button>` : ''}</div></form>`, true);
+  }
+  function imgListHtml() {
+    return S.editImages.map((id, i) => `<div class="imgbox"><img src="${esc(mediaUrl(id))}" alt=""><button type="button" class="btn sm bad" data-act="rmImg" data-i="${i}">×</button>${i === 0 ? '<span class="badge g">رئيسية</span>' : `<button type="button" class="btn sm" data-act="mainImg" data-i="${i}">رئيسية</button>`}</div>`).join('') || '<div class="small muted">لا توجد صور بعد.</div>';
   }
 
   // ---------- clients ----------
@@ -698,7 +714,7 @@
     return ttl('مركز الحماية — EQUIPGO Shield', 'إدارة مخاطر عدم الإرجاع') +
       `<div class="grid g4">${layers.map(([i, t, val]) => `<div class="kpi"><span>${i} ${t}</span><b style="font-size:19px">${val}</b></div>`).join('')}</div>
       <div class="grid g2 mt"><div class="card"><h3>🎯 درجة المخاطرة للكراءات الجارية</h3><div class="tiny muted mb">محسوبة من: درجة الثقة، التوثيق، التأخير، موقع GPS، قيمة المعدة والضمان</div>
-        ${active.map(({ b, r }) => `<div class="row" style="padding:7px 0;border-bottom:1px solid #F1F5F9;cursor:pointer" data-act="bookingAdmin" data-id="${b.id}"><span style="width:28px">${eqById(b.equipmentId).icon}</span><div class="grow"><div class="small b">${esc(userById(b.userId).name)} — ${esc(eqById(b.equipmentId).name)}</div><div class="bar"><i style="width:${r}%;background:${r > 60 ? 'var(--red)' : r > 35 ? '#F59E0B' : 'var(--green)'}"></i></div></div><b class="num" style="width:40px;text-align:center;color:${r > 60 ? 'var(--red)' : 'inherit'}">${r}</b></div>`).join('') || '<div class="muted">لا توجد كراءات جارية</div>'}</div>
+        ${active.map(({ b, r }) => `<div class="row" style="padding:7px 0;border-bottom:1px solid #F1F5F9;cursor:pointer" data-act="bookingAdmin" data-id="${b.id}"><span style="width:28px">${ic(eqById(b.equipmentId).icon)}</span><div class="grow"><div class="small b">${esc(userById(b.userId).name)} — ${esc(eqById(b.equipmentId).name)}</div><div class="bar"><i style="width:${r}%;background:${r > 60 ? 'var(--red)' : r > 35 ? '#F59E0B' : 'var(--green)'}"></i></div></div><b class="num" style="width:40px;text-align:center;color:${r > 60 ? 'var(--red)' : 'inherit'}">${r}</b></div>`).join('') || '<div class="muted">لا توجد كراءات جارية</div>'}</div>
         <div class="card"><h3>⚖️ سلّم التصعيد الآلي</h3>${['📩 رسالة تذكير SMS (يوم 1)', '📞 اتصال هاتفي (يوم 2)', '👥 إشعار الكفيل (يوم 3)', '📜 إعذار رسمي عبر محضر قضائي (يوم 5)', '⚖️ إيداع شكوى + قائمة سوداء (يوم 7)'].map((s, i) => `<div class="small" style="padding:6px 0;border-bottom:1px solid #F1F5F9"><b>${i + 1}.</b> ${s}</div>`).join('')}
           <h4 class="mt">الحجوزات المتأخرة</h4>${overdue.map(b => `<div class="row between small" style="padding:6px 0"><span>${esc(userById(b.userId).name)} — ${esc(eqById(b.equipmentId).name)} <span class="badge r">${C.diffDays(b.end, today())} يوم</span> ${b.escalation ? `<span class="badge">مرحلة ${b.escalation}</span>` : ''}</span><button class="btn sm bad" data-act="aEscalate" data-id="${b.id}">تصعيد</button></div>`).join('') || '<div class="muted small">✔ لا توجد تأخيرات</div>'}</div></div>`;
   }
@@ -723,15 +739,21 @@
       <p class="small muted mt">متوسط تقييم المنتجات: ⭐ ${s.avgRating || '—'} — كل وحدة مؤمّنة بالضمان والعقد الإلكتروني، والوحدات الثقيلة متتبعة بـ GPS.</p>`, true);
   }
   function brandEditModal(id) {
-    const b = id ? V().admin.brands.find(x => x.id === id) : { name: '', tagline: '', color: '#0F766E', tier: 'prospect', model: 'consignment', commission: 25, contact: '', country: '' };
-    modal(`<h2>${id ? 'تعديل شريك' : 'شريك جديد'}</h2><form data-form="brandSave" data-id="${id || ''}"><div class="grid g2" style="gap:0 12px">
-      <label class="f"><span>اسم العلامة</span><input class="in" name="name" required value="${esc(b.name)}" placeholder="مثال: Crown, Total, Soficlef"></label><label class="f"><span>الشعار</span><input class="in" name="tagline" value="${esc(b.tagline)}"></label>
-      <label class="f"><span>المستوى</span><select class="in" name="tier">${[['prospect', 'قيد التفاوض'], ['silver', 'فضي'], ['gold', 'ذهبي'], ['platinum', 'بلاتيني']].map(([k, n]) => `<option value="${k}" ${b.tier === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    const b = id ? V().admin.brands.find(x => x.id === id) : { name: '', tagline: '', color: '#0F766E', tier: 'prospect', model: 'consignment', commission: 25, contact: '', country: '', description: '', logo: null };
+    S.editLogo = b.logo || null;
+    modal(`<h2>${id ? 'تعديل شريك' : 'شريك جديد'}</h2><form data-form="brandSave" data-id="${id || ''}">
+      <div class="sect"><h4>${ic('image')} الشعار الرسمي</h4><div id="logoBox">${logoBoxHtml(b)}</div>
+      ${API.canUpload() ? `<label class="btn mt">${ic('plus')} رفع الشعار<input type="file" accept="image/jpeg,image/png,image/webp" data-upload="logo" hidden></label><div class="tiny muted mt">استعمل ملف الشعار الرسمي الذي يرسله الشريك (يُستعمل باتفاقية الشراكة).</div>` : ''}</div>
+      <div class="grid g2" style="gap:0 12px">
+      <label class="f"><span>اسم العلامة</span><input class="in" name="name" required value="${esc(b.name)}"></label><label class="f"><span>الشعار النصي</span><input class="in" name="tagline" value="${esc(b.tagline)}"></label>
+      <label class="f"><span>المستوى</span><select class="in" name="tier">${[['prospect', 'قيد التفاوض (مخفي)'], ['silver', 'فضي'], ['gold', 'ذهبي'], ['platinum', 'بلاتيني']].map(([k, n]) => `<option value="${k}" ${b.tier === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="f"><span>نموذج الشراكة</span><select class="in" name="model">${[['consignment', 'إيداع واقتسام'], ['sponsored', 'ظهور مموّل'], ['trial', 'جرّب واشترِ']].map(([k, n]) => `<option value="${k}" ${b.model === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="f"><span>نسبة الشريك %</span><input class="in" type="number" name="commission" value="${b.commission}"></label><label class="f"><span>اللون</span><input class="in" type="color" name="color" value="${b.color}" style="height:42px"></label>
-      <label class="f"><span>الاتصال</span><input class="in" name="contact" value="${esc(b.contact)}"></label><label class="f"><span>ملاحظة</span><input class="in" name="country" value="${esc(b.country)}"></label></div>
-      <div class="tiny muted mb">ملاحظة: العلامات تظهر للزبائن فقط عند المستوى فضي فأعلى (بعد توقيع اتفاقية).</div><button class="btn pri">حفظ</button></form>`);
+      <label class="f"><span>المسؤول / الاتصال</span><input class="in" name="contact" value="${esc(b.contact)}"></label><label class="f"><span>المقر</span><input class="in" name="country" value="${esc(b.country)}"></label></div>
+      <label class="f"><span>تعريف الشريك (يظهر للزبائن)</span><textarea class="in" name="description">${esc(b.description || '')}</textarea></label>
+      <button class="btn pri">حفظ</button></form>`);
   }
+  function logoBoxHtml(b) { return S.editLogo ? `<img src="${esc(mediaUrl(S.editLogo))}" alt="" style="max-height:70px;max-width:220px"> <button type="button" class="btn sm bad" data-act="rmLogo">إزالة</button>` : `<span class="bword" style="color:${(b && b.color) || '#333'};border-color:${(b && b.color) || '#333'}">${esc((b && b.name) || 'LOGO')}</span> <span class="small muted">بدون شعار: يظهر الاسم.</span>`; }
 
   // ---------- marketing ----------
   function aMarketing(a) {
@@ -762,7 +784,7 @@
     modal(`<h2>حملة جديدة</h2><form data-form="campSave"><label class="f"><span>الاسم</span><input class="in" name="name" required></label><label class="f"><span>الرسالة الظاهرة</span><input class="in" name="headline" required></label>
       <div class="grid g3" style="gap:0 8px"><label class="f"><span>الشريك</span><select class="in" name="brandId"><option value="">EQUIPGO</option>${a.brands.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></label><label class="f"><span>النوع</span><select class="in" name="type"><option value="banner">لافتة الرئيسية</option><option value="featured">ظهور مميز</option><option value="trial">جرّب واشترِ</option><option value="sms">SMS</option></select></label><label class="f"><span>الكود المرتبط</span><input class="in" name="promoCode" style="direction:ltr"></label>
       <label class="f"><span>البداية</span><input class="in" type="date" name="start" value="${today()}"></label><label class="f"><span>النهاية</span><input class="in" type="date" name="end" value="${C.addDays(today(), 30)}"></label><label class="f"><span>الميزانية</span><input class="in" type="number" name="budget" value="50000"></label></div>
-      <div class="f"><span class="b small">المنتجات</span><div style="max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px">${V().equipment.map(e => `<label class="check" style="margin:2px 0"><input type="checkbox" name="equipmentIds" value="${e.id}" data-multi="1"> ${e.icon} ${esc(e.name)}</label>`).join('')}</div></div>
+      <div class="f"><span class="b small">المنتجات</span><div style="max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px">${V().equipment.map(e => `<label class="check" style="margin:2px 0"><input type="checkbox" name="equipmentIds" value="${e.id}" data-multi="1"> ${ic(e.icon)} ${esc(e.name)}</label>`).join('')}</div></div>
       <button class="btn pri mt">إطلاق الحملة</button></form>`);
   }
 
@@ -794,9 +816,48 @@
     const s = a.settings;
     return ttl('الإعدادات') + `<div class="grid g2"><div class="card"><h3>التسعير والتشغيل</h3><form data-form="settings">
       <label class="f"><span>سعر التوصيل الأساسي (دج)</span><input class="in" type="number" name="deliveryBase" value="${s.deliveryBase}"></label><label class="f"><span>سعر الكيلومتر (دج)</span><input class="in" type="number" name="deliveryPerKm" value="${s.deliveryPerKm}"></label>
-      <label class="f"><span>معامل غرامة التأخير (× السعر اليومي)</span><input class="in" type="number" step="0.1" name="lateMultiplier" value="${s.lateMultiplier}"></label><label class="check"><input type="checkbox" name="autoConfirm" ${s.autoConfirm ? 'checked' : ''}> تأكيد آلي لحجوزات الزبائن الموثوقين بدون مخاطر</label><button class="btn pri">حفظ</button></form></div>
-      <div class="card"><h3>السائقون</h3>${a.drivers.map(d => `<div class="notif"><b>${esc(d.name)}</b><div class="tiny muted">${esc(d.vehicle)} • <span class="num">${esc(d.phone)}</span> • ${esc(d.zone)}</div></div>`).join('')}
-      <h3 class="mt">الأمان</h3><div class="small">🔒 كلمات المرور مشفّرة بـ scrypt • جلسات موقّعة HMAC-SHA256 (12 ساعة) • تحديد محاولات الدخول (10 / 15 دقيقة) • صلاحيات حسب الدور على الخادم • ترويسات أمان CSP / HSTS • سجل عمليات كامل • نسخ احتياطي كل ساعة</div></div></div>`;
+      <label class="f"><span>معامل غرامة التأخير (× السعر اليومي)</span><input class="in" type="number" step="0.1" name="lateMultiplier" value="${s.lateMultiplier}"></label>
+      <label class="check"><input type="checkbox" name="autoConfirm" ${s.autoConfirm ? 'checked' : ''}> تأكيد آلي لحجوزات الزبائن الموثوقين بدون مخاطر</label>
+      <label class="check"><input type="checkbox" name="demoBar" ${s.demoBar !== false ? 'checked' : ''}> إظهار شريط «حسابات العرض» (للعروض التقديمية فقط — أوقفه عند الإطلاق)</label><button class="btn pri">حفظ</button></form>
+      <h3 class="mt2">الأمان</h3><div class="small">كلمات المرور مشفّرة بـ scrypt • جلسات موقّعة HMAC-SHA256 • تحديد محاولات الدخول • صلاحيات حسب الدور على الخادم • ترويسات CSP / HSTS • سجل عمليات • قاعدة بيانات SQLite مع نسخ احتياطي يومي.</div>
+      <div class="small muted mt">وضع الاتصال الحالي: <b>${{ server: 'خادم EQUIPGO + SQLite', hosted: 'قاعدة البيانات المستضافة', local: 'معاينة محلية' }[API.mode]}</b></div></div>
+      <div class="card"><div class="row between"><h3 style="margin:0">السائقون</h3><button class="btn sm pri" data-act="driverEdit">${ic('plus')} سائق</button></div>
+      ${a.drivers.map(d => `<div class="notif row between"><div><b>${esc(d.name)}</b><div class="tiny muted">${esc(d.vehicle || '')} • <span class="num">${esc(d.phone)}</span> • ${esc(d.zone || '')}</div></div><div class="row"><button class="btn sm" data-act="driverEdit" data-id="${d.id}">تعديل</button><button class="btn sm bad" data-act="driverDel" data-id="${d.id}">حذف</button></div></div>`).join('') || '<div class="empty small">لم يُضف أي سائق بعد. أضف سائقيك لتفعيل التوصيل وفرز المسارات.</div>'}</div></div>`;
+  }
+  function driverModal(id) {
+    const d = id ? V().admin.drivers.find(x => x.id === id) : { name: '', phone: '', vehicle: '', zone: '' };
+    modal(`<h2>${id ? 'تعديل سائق' : 'سائق جديد'}</h2><form data-form="driverSave" data-id="${id || ''}"><label class="f"><span>الاسم</span><input class="in" name="name" required value="${esc(d.name)}"></label><label class="f"><span>الهاتف</span><input class="in num" name="phone" required value="${esc(d.phone)}"></label><label class="f"><span>المركبة ورقم التسجيل</span><input class="in" name="vehicle" value="${esc(d.vehicle)}"></label><label class="f"><span>منطقة العمل</span><input class="in" name="zone" value="${esc(d.zone)}" placeholder="باتنة، تازولت، فسديس"></label><button class="btn pri">حفظ</button></form>`);
+  }
+  function aContent(a) {
+    const ct = CT();
+    const ta = (k, label, rows) => `<label class="f"><span>${label}</span><textarea class="in" name="${k}" rows="${rows || 2}">${esc(ct[k] || '')}</textarea></label>`;
+    const inp = (k, label) => `<label class="f"><span>${label}</span><input class="in" name="${k}" value="${esc(ct[k] || '')}"></label>`;
+    const lines = (arr, f) => (arr || []).map(f).join('\n');
+    return ttl('محتوى الموقع', 'كل نص يظهر للزبائن والشركاء مخزّن هنا في قاعدة البيانات ويمكن تعديله') +
+      `<form data-form="content"><div class="grid g2">
+      <div class="card"><h3>الصفحة الرئيسية</h3>${inp('heroBadge', 'الشارة')}${ta('heroTitle', 'العنوان الرئيسي')}${ta('heroSub', 'النص التعريفي', 3)}${inp('companyTitle', 'عنوان بطاقة المؤسسات')}${ta('companySub', 'نص بطاقة المؤسسات')}</div>
+      <div class="card"><h3>نظام الحماية</h3>${inp('shieldTitle', 'العنوان')}${ta('shieldSub', 'النص')}<label class="f"><span>الطبقات (سطر لكل طبقة: أيقونة | العنوان | الوصف)</span><textarea class="in" name="shield" rows="8" style="font-size:13px">${esc(lines(ct.shield, x => [x.i, x.t, x.d].join(' | ')))}</textarea></label></div>
+      <div class="card"><h3>كيف يعمل</h3><label class="f"><span>الخطوات (سطر لكل خطوة: العنوان | الوصف)</span><textarea class="in" name="steps" rows="5" style="font-size:13px">${esc(lines(ct.steps, x => [x.t, x.d].join(' | ')))}</textarea></label></div>
+      <div class="card"><h3>برنامج الشركاء</h3>${ta('b2bTitle', 'العنوان')}${ta('b2bSub', 'النص', 3)}<label class="f"><span>النماذج (أيقونة | العنوان | الوصف | السعر)</span><textarea class="in" name="b2bModels" rows="5" style="font-size:13px">${esc(lines(ct.b2bModels, x => [x.i, x.t, x.d, x.p].join(' | ')))}</textarea></label><label class="f"><span>المزايا (سطر لكل ميزة)</span><textarea class="in" name="b2bBenefits" rows="5" style="font-size:13px">${esc((ct.b2bBenefits || []).join('\n'))}</textarea></label></div>
+      <div class="card"><h3>بنود عقد الكراء</h3><label class="f"><span>سطر لكل بند (تُضاف بنود المدة والمبلغ آلياً)</span><textarea class="in" name="contract" rows="7" style="font-size:13px">${esc((ct.contract || []).join('\n'))}</textarea></label></div>
+      <div class="card"><h3>معلومات الاتصال</h3>${ta('about', 'تعريف المؤسسة (التذييل)')}${inp('address', 'العنوان')}${inp('agency', 'الوكالة (للاستلام)')}${inp('phone', 'الهاتف')}${inp('email', 'البريد')}</div>
+      </div><div class="row mt"><button class="btn pri lg">حفظ المحتوى</button><span class="small muted">الأيقونات المتاحة: id, money, pen, users, gps, lock, star, scale, box, repeat, chart, shield, truck</span></div></form>`;
+  }
+  function aAccounts(a) {
+    const ROLE = { admin: ['إدارة', 'd'], partner: ['شريك', 'b'], client: ['زبون', ''] };
+    const list = a.users.slice().sort((x, y) => (x.role > y.role ? 1 : -1));
+    return ttl('الحسابات والصلاحيات', a.users.length + ' حساب', `<button class="btn pri" data-act="accountNew">${ic('plus')} حساب جديد</button>`) +
+      `<div class="tbl"><table class="t"><tr><th>الاسم</th><th>البريد</th><th>الدور</th><th>العلامة</th><th>آخر دخول</th><th>أنشئ</th></tr>
+      ${list.map(u => `<tr><td><b>${esc(u.name)}</b></td><td class="num">${esc(u.email)}</td><td><span class="badge ${ROLE[u.role][1]}">${ROLE[u.role][0]}</span></td><td>${u.brandId ? esc((brandById(u.brandId) || {}).name || '') : '—'}</td><td>${dtime(u.lastLogin)}</td><td>${dshort((u.createdAt || '').slice(0, 10))}</td></tr>`).join('')}</table></div>
+      <p class="small muted mt">حساب الشريك يرى فقط أرقام علامته: الكراءات، المداخيل، المشاهدات، الحملات والعملاء المحتملين.</p>`;
+  }
+  function accountModal() {
+    modal(`<h2>حساب جديد</h2><form data-form="accountSave"><div class="grid g2" style="gap:0 12px">
+      <label class="f"><span>الدور</span><select class="in" name="role"><option value="partner">شريك (مُصنّع / موزع)</option><option value="admin">إدارة</option><option value="client">زبون</option></select></label>
+      <label class="f"><span>العلامة (للشريك)</span><select class="in" name="brandId"><option value="">—</option>${V().admin.brands.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></label>
+      <label class="f"><span>الاسم</span><input class="in" name="name" required></label><label class="f"><span>الهاتف</span><input class="in num" name="phone" placeholder="0661234567"></label>
+      <label class="f"><span>البريد</span><input class="in" type="email" name="email" required></label><label class="f"><span>كلمة المرور المؤقتة</span><input class="in" name="password" required minlength="8"></label></div>
+      <button class="btn pri">إنشاء</button></form>`);
   }
 
   // ---------- CSV ----------
@@ -809,7 +870,7 @@
   }
 
   // ================= HANDLERS =================
-  const DEMO = { admin: ['admin@equipgo.dz', 'Admin@2026'], client: ['client@equipgo.dz', 'Client@2026'], partner: ['partner@equipgo.dz', 'Partner@2026'] };
+  const DEMO = { admin: ['admin@equipgo.dz', 'Admin@2026', 'الإدارة'], client: ['client@equipgo.dz', 'Client@2026', 'زبون'], crown: ['crown@equipgo.dz', 'Crown@2026', 'شريك CROWN'], total: ['total@equipgo.dz', 'Total@2026', 'شريك TOTAL'], soficlef: ['soficlef@equipgo.dz', 'Soficlef@2026', 'شريك SOFICLEF'] };
   async function doLogin(email, pw) {
     try {
       S.view = await API.login(email, pw); closeModal();
@@ -830,7 +891,7 @@
     logout: async () => { API.logout(); S.view = await API.view(); S.bk = null; go('#/'); },
     login: d => {
       modal(`<h2>تسجيل الدخول</h2><form data-form="login"><label class="f"><span>البريد الإلكتروني</span><input class="in" type="email" name="email" required autocomplete="username"></label><label class="f"><span>كلمة المرور</span><input class="in" type="password" name="password" required autocomplete="current-password"></label><button class="btn pri block lg">دخول</button></form>
-        <div class="card mt" style="background:#F8FAFC"><b class="small">حسابات تجريبية:</b>${Object.entries(DEMO).map(([k, [e, p]]) => `<div class="row between small" style="margin-top:6px"><span>${{ admin: '👑 أدمين', client: '👤 زبون', partner: '🤝 شريك' }[k]}: <span class="num">${e}</span> / <span class="num">${p}</span></span><button class="btn sm" data-act="quick" data-u="${k}">دخول</button></div>`).join('')}</div>
+        ${V().settings.demoBar ? `<div class="card mt" style="background:#F8FAFC"><b class="small">حسابات العرض:</b>${Object.entries(DEMO).map(([k, [e, p, n]]) => `<div class="row between small" style="margin-top:6px"><span>${n}: <span class="num">${e}</span> / <span class="num">${p}</span></span><button class="btn sm" data-act="quick" data-u="${k}">دخول</button></div>`).join('')}</div>` : ''}
         <p class="small mt">ليس لديك حساب؟ <a class="b" data-act="register" href="#">أنشئ حساباً</a></p>`);
     },
     register: d => {
@@ -858,7 +919,7 @@
     cancelMine: async d => { if (await ask('إلغاء هذا الحجز؟', { danger: true })) act('cancelBooking', { id: d.id }, 'تم الإلغاء'); },
     extend: d => modal(`<h2>تمديد الكراء</h2><form data-form="extend" data-id="${d.id}"><label class="f"><span>عدد الأيام الإضافية</span><input class="in" type="number" name="days" min="1" max="30" value="1"></label><button class="btn pri">تمديد</button></form>`),
     rate: d => modal(`<h2>قيّم تجربتك</h2><form data-form="rate" data-id="${d.id}"><div class="seg mb">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="stars" value="${n}" ${n === 5 ? 'checked' : ''}>${'★'.repeat(n)}</label>`).join('')}</div><label class="f"><span>تعليقك (يساعد الحرفيين الآخرين)</span><textarea class="in" name="text" maxlength="500"></textarea></label><button class="btn pri">إرسال (+50 نقطة)</button></form>`),
-    bookingTimeline: d => { const b = V().myBookings.find(x => x.id === d.id), e = eqById(b.equipmentId); modal(`<h2>${e.icon} ${esc(e.name)}</h2><div class="small muted num">${b.code}</div><div class="qline"><span>المجموع</span><b>${money(b.total)}</b></div><div class="qline"><span>الضمان</span><b>${money(b.deposit)}</b></div><div class="qline"><span>الدفع</span><span>${PAY[b.payment.method].join(' ')}</span></div><div class="qline"><span>العقد</span><span>✍️ ${esc(b.contract.signedName)} • ${b.contract.version}</span></div><h4 class="mt">المسار</h4><div class="timeline">${b.timeline.map(x => `<div><b>${STATUS[x.status] ? STATUS[x.status][0] : ''}</b> — ${esc(x.note)}<div class="tiny muted">${dtime(x.at)}</div></div>`).join('')}</div>`); },
+    bookingTimeline: d => { const b = V().myBookings.find(x => x.id === d.id), e = eqById(b.equipmentId); modal(`<h2>${ic(e.icon)} ${esc(e.name)}</h2><div class="small muted num">${b.code}</div><div class="qline"><span>المجموع</span><b>${money(b.total)}</b></div><div class="qline"><span>الضمان</span><b>${money(b.deposit)}</b></div><div class="qline"><span>الدفع</span><span>${PAY[b.payment.method].join(' ')}</span></div><div class="qline"><span>العقد</span><span>✍️ ${esc(b.contract.signedName)} • ${b.contract.version}</span></div><h4 class="mt">المسار</h4><div class="timeline">${b.timeline.map(x => `<div><b>${STATUS[x.status] ? STATUS[x.status][0] : ''}</b> — ${esc(x.note)}<div class="tiny muted">${dtime(x.at)}</div></div>`).join('')}</div>`); },
     copy: d => { try { navigator.clipboard.writeText(d.text); toast('تم النسخ ✔', 'ok'); } catch (e) { toast(d.text); } },
     // admin
     aFilter: d => { S.adminFilter = d.id; render(); },
@@ -884,8 +945,31 @@
     promoToggle: d => act('togglePromo', { code: d.id }, 'تم'),
     mktTab: d => { S.mktTab = d.id; render(); },
     wilaya: d => act('toggleWilaya', { code: d.id }, 'تم تحديث التغطية'),
-    exportCsv
+    exportCsv,
+    gal: d => { const m = document.getElementById('gMain'); if (m) m.src = d.src; },
+    rmImg: d => { S.editImages.splice(Number(d.i), 1); document.getElementById('imgList').innerHTML = imgListHtml(); },
+    mainImg: d => { const [x] = S.editImages.splice(Number(d.i), 1); S.editImages.unshift(x); document.getElementById('imgList').innerHTML = imgListHtml(); },
+    rmLogo: () => { S.editLogo = null; document.getElementById('logoBox').innerHTML = logoBoxHtml(null); },
+    driverEdit: d => driverModal(d.id),
+    driverDel: async d => { if (await ask('حذف هذا السائق؟', { danger: true })) act('deleteDriver', { id: d.id }, 'تم الحذف'); },
+    accountNew: () => accountModal(),
+    gpsSim: () => { S.gpsSim = !S.gpsSim; render(); },
+    initDb: async () => { try { S.view = await API.initialiseHosted(); toast('تمت تهيئة قاعدة البيانات', 'ok'); render(); } catch (e) { toast(e.message, 'err'); } }
   };
+  async function handleUpload(input) {
+    const files = [...input.files]; if (!files.length) return;
+    const kind = input.dataset.upload;
+    toast('… جارِ رفع الصور إلى قاعدة البيانات');
+    for (const f of files) {
+      try {
+        const id = await API.upload(f);
+        if (kind === 'eq') { S.editImages.push(id); document.getElementById('imgList').innerHTML = imgListHtml(); }
+        else { S.editLogo = id; document.getElementById('logoBox').innerHTML = logoBoxHtml(null); }
+      } catch (e) { toast(e.message, 'err'); return; }
+    }
+    input.value = ''; toast('تم رفع الصور ✔ — اضغط «حفظ» لتثبيتها', 'ok');
+  }
+  const splitLines = (txt, keys) => String(txt || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const parts = l.split('|').map(x => x.trim()); const o = {}; keys.forEach((k, i) => o[k] = parts[i] || ''); return o; });
   const F = {
     search: d => { S.search = d; S.bk = null; go('#/catalog?' + new URLSearchParams({ cat: d.cat, start: d.start, end: d.end, onlyFree: '1' }).toString().replace(/cat=&/, '')); },
     filter: d => go('#/catalog?' + new URLSearchParams(Object.entries({ q: d.q, cat: d.cat, brand: d.brand, max: d.max, start: d.start, end: d.end, onlyFree: d.onlyFree ? '1' : '' }).filter(([, x]) => x)).toString()),
@@ -903,8 +987,11 @@
     partnerCampaign: d => act('partnerCampaignRequest', d, 'تم إرسال الحملة للمراجعة'),
     handover: (d, f) => act('handover', { id: f.dataset.id, otp: d.otp, checklist: { serial: d.serial, accessories: d.accessories, working: d.working, photos: d.photos, idChecked: d.idChecked }, depositCollected: d.depositCollected }, 'تم التسليم ✔ — الضمان محجوز'),
     returnForm: (d, f) => act('processReturn', { id: f.dataset.id, ...d }, r => 'تم الإرجاع • مسترجع للزبون: ' + nf(r.refunded) + ' دج'),
-    eqSave: (d, f) => act('saveEquipment', { ...d, id: f.dataset.id || undefined, brandId: d.brandId || null }, 'تم الحفظ'),
-    brandSave: (d, f) => act('saveBrand', { ...d, id: f.dataset.id || undefined }, 'تم الحفظ'),
+    eqSave: (d, f) => act('saveEquipment', { ...d, id: f.dataset.id || undefined, brandId: d.brandId || null, images: S.editImages || [] }, 'تم الحفظ في قاعدة البيانات'),
+    brandSave: (d, f) => act('saveBrand', { ...d, id: f.dataset.id || undefined, logo: S.editLogo || '' }, 'تم الحفظ'),
+    driverSave: (d, f) => act('saveDriver', { ...d, id: f.dataset.id || undefined }, 'تم الحفظ'),
+    accountSave: d => act('createAccount', d, 'تم إنشاء الحساب'),
+    content: d => act('saveContent', { ...d, shield: splitLines(d.shield, ['i', 't', 'd']), steps: splitLines(d.steps, ['t', 'd']), b2bModels: splitLines(d.b2bModels, ['i', 't', 'd', 'p']), b2bBenefits: String(d.b2bBenefits || '').split('\n').map(x => x.trim()).filter(Boolean), contract: String(d.contract || '').split('\n').map(x => x.trim()).filter(Boolean) }, 'تم حفظ المحتوى'),
     campSave: d => act('saveCampaign', { ...d, brandId: d.brandId || null, equipmentIds: d.equipmentIds || [] }, 'تم إطلاق الحملة'),
     promo: d => act('savePromo', { ...d, brandId: d.brandId || null }, 'تم إنشاء الكود'),
     broadcast: d => act('broadcast', d, n => 'تم الإرسال إلى ' + n + ' زبون'),
@@ -938,7 +1025,7 @@
   });
   document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); const fn = F[f.dataset.form]; if (fn) fn(formData(f), f); });
   document.addEventListener('input', e => { const el = e.target.closest('[data-live]'); if (el && el.dataset.live === 'bk' && el.type !== 'radio' && el.type !== 'checkbox' && el.tagName !== 'SELECT') L.bk(el); });
-  document.addEventListener('change', e => { const el = e.target.closest('[data-live]'); if (!el) return; if (el.dataset.live === 'bk' && (el.type === 'radio' || el.type === 'checkbox' || el.tagName === 'SELECT' || el.type === 'date')) L.bk(el); else if (el.dataset.live !== 'bk') L[el.dataset.live](el); });
+  document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.upload) return handleUpload(e.target); const el = e.target.closest('[data-live]'); if (!el) return; if (el.dataset.live === 'bk' && (el.type === 'radio' || el.type === 'checkbox' || el.tagName === 'SELECT' || el.type === 'date')) L.bk(el); else if (el.dataset.live !== 'bk') L[el.dataset.live](el); });
 
   // ---------- router ----------
   function parse() { const h = (S.route || '#/').slice(1) || '/'; const [p, qs] = h.split('?'); return { parts: p.split('/').filter(Boolean), q: Object.fromEntries(new URLSearchParams(qs || '')), path: h }; }
@@ -953,7 +1040,11 @@
     else if (p === 'account') body = account(r.q);
     else if (p === 'b2b') body = b2b();
     else body = home();
-    app.innerHTML = demoBar() + header() + body + (p === 'admin' ? '' : footer());
+    if (API.mode === 'hosted' && API.empty) {
+      app.innerHTML = DEEMOJI(`<div class="wrap empty" style="padding:80px 20px"><div class="logo" style="justify-content:center;color:var(--ink)"><span class="mark">${logoSvg}</span><span>EQUIP<em>GO</em></span></div><h2 class="mt">قاعدة البيانات فارغة</h2><p class="muted">لم يُحفظ أي محتوى بعد. يمكن لمالك المنصة تهيئتها بكتالوج الشركاء والحسابات الأساسية.</p><button class="btn pri lg" data-act="initDb">تهيئة قاعدة البيانات</button></div>`);
+      return;
+    }
+    app.innerHTML = DEEMOJI(demoBar() + header() + body + (p === 'admin' ? '' : footer()));
     if (S.lastPath !== r.path) { window.scrollTo(0, 0); S.lastPath = r.path; }
     const fns = S.after.splice(0); fns.forEach(f => { try { f(); } catch (e) { console.error(e); } });
   }
@@ -961,5 +1052,11 @@
   window.addEventListener('popstate', () => { S.route = location.hash || '#/'; render(); });
   S.route = location.hash || '#/';
   if (window.EQUIPGO_DEMO) document.body.classList.add('demo');
+  API.onRemote = () => {
+    S.view = API.localView();
+    const busy = document.getElementById('mbg') || (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName));
+    if (!busy) render(); else S.dirty = true;
+  };
+  document.addEventListener('focusout', () => setTimeout(() => { if (S.dirty && !document.getElementById('mbg') && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) { S.dirty = false; render(); } }, 300));
   API.init().then(v => { S.view = v; render(); }).catch(e => { app.innerHTML = '<div class="empty">خطأ في التحميل: ' + esc(e.message) + '</div>'; });
 })();

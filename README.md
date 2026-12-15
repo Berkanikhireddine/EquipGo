@@ -44,18 +44,31 @@
 ## 🚀 التشغيل
 
 ```bash
-# Node.js 18+ — بدون أي مكتبات خارجية
+# Node.js 22.5+ — بدون أي مكتبات خارجية
 npm start          # http://localhost:3000
 npm test           # اختبارات قواعد العمل
 npm run build:demo # نسخة HTML واحدة تعمل بدون خادم: dist/equipgo-demo.html
 ```
 
-### الحسابات التجريبية
+### الحسابات الأولية
 | الدور | البريد | كلمة المرور |
 |---|---|---|
-| 👑 أدمين | `admin@equipgo.dz` | `Admin@2026` |
-| 👤 زبون | `client@equipgo.dz` | `Client@2026` |
-| 🤝 شريك (مُصنّع) | `partner@equipgo.dz` | `Partner@2026` |
+| الإدارة | `admin@equipgo.dz` | `Admin@2026` |
+| زبون | `client@equipgo.dz` | `Client@2026` |
+| شريك CROWN | `crown@equipgo.dz` | `Crown@2026` |
+| شريك TOTAL | `total@equipgo.dz` | `Total@2026` |
+| شريك SOFICLEF | `soficlef@equipgo.dz` | `Soficlef@2026` |
+
+## 🗄️ قاعدة البيانات
+- **SQLite** (`data/equipgo.sqlite`) عبر `node:sqlite` المدمج في Node.js 22.5+، بدون أي مكتبة خارجية.
+- 18 جدولاً: `users, categories, brands, equipment, units, bookings, reviews, promos, campaigns, leads, notifications, audit, incidents, broadcasts, drivers, contacts, meta, media`، مع أعمدة مفهرسة (الحالة، الزبون، المعدة، العلامة…) وعمود `data` يحمل السجل الكامل.
+- كل عملية تُحفظ كتغييرات على مستوى السطر داخل معاملة (transaction) واحدة.
+- **لا شيء يظهر في الموقع إلا إذا كان مخزّناً في القاعدة**: الكتالوج، الأسعار، الشركاء، نصوص الصفحة الرئيسية وبرنامج الشركاء وبنود العقد (قسم «محتوى الموقع»)، صور المنتجات وشعارات الشركاء (جدول `media`).
+- عند أول تشغيل تُنشأ القاعدة بالكتالوج الحقيقي لـ CROWN وTOTAL وSOFICLEF (DeWalt/Stanley) بمراجع المُصنّع، بدون أي حجوزات أو تقييمات وهمية.
+- واجهة أجهزة GPS: `POST /api/gps` مع الترويسة `X-Device-Key` (المتغير `GPS_KEY`).
+
+### الصور الرسمية للمنتجات
+من لوحة الإدارة ← المخزون ← تعديل منتج ← «رفع صور»، ومن الشركاء ← تعديل ← «رفع الشعار». استعمل ملفات الوسائط الرسمية (Media kit) التي يرسلها كل شريك.
 
 > ⚠️ غيّر كلمات المرور واضبط `JWT_SECRET` قبل أي استعمال حقيقي.
 
@@ -64,8 +77,9 @@ npm run build:demo # نسخة HTML واحدة تعمل بدون خادم: dist/e
 ## 🧱 البنية التقنية
 
 ```
-shared/core.js     قواعد العمل (التسعير، التوفر، الحماية، الصلاحيات، التحليلات) — مشتركة بين المتصفح والخادم
-server/index.js    خادم Node.js بدون تبعيات: API + ملفات ثابتة
+shared/core.js     قواعد العمل + تحويل القاعدة إلى تغييرات سطرية (التسعير، التوفر، الحماية، الصلاحيات، التحليلات) — مشتركة بين المتصفح والخادم
+server/index.js    خادم Node.js بدون تبعيات: API + صور + GPS
+server/db.js       مخطط SQLite والحفظ بالمعاملات
 public/            تطبيق الويب (SPA) بالعربية RTL: زبون + أدمين + شريك
 scripts/           بناء النسخة التجريبية
 tests/             اختبارات
@@ -74,10 +88,12 @@ docs/              ملف المشروع للجنة التحكيم
 
 **الأمان:** scrypt لكلمات المرور • جلسات HMAC-SHA256 • تحديد محاولات الدخول • صلاحيات حسب الدور على الخادم • CSP / X-Frame-Options / HSTS • تحقق من كل المدخلات • سجل عمليات • حفظ ذري + نسخ احتياطي كل ساعة.
 
-**متغيرات البيئة:** `PORT`، `JWT_SECRET`، `DATA_DIR`.
+**متغيرات البيئة:** `PORT`، `JWT_SECRET`، `DATA_DIR`، `GPS_KEY`.
+
+**العرض التقديمي:** `docs/EQUIPGO_Presentation.pptx`
 
 ### خارطة الطريق التقنية
-- PostgreSQL بدل ملف JSON • بوابة الدفع SATIM (CIB/الذهبية) • SMS عبر مزوّد محلي
+- PostgreSQL عند تجاوز خادم واحد • بوابة الدفع SATIM (CIB/الذهبية) • SMS عبر مزوّد محلي
 - Webhook لأجهزة GPS (Teltonika / Concox) • تطبيق السائق (PWA) مع تصوير التسليم • تطبيق موبايل
 
 ---

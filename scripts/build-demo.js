@@ -5,7 +5,8 @@ const safe = s => s.replace(/<\/script/gi, '<\\/script');
 let html = R('public/index.html')
   .replace('<meta name="theme-color"', '<meta name="claude:search" content="Interactive demo of EQUIPGO, an Arabic right-to-left platform for renting electric tools and equipment in Batna, Algeria. Visitors browse a catalog with daily prices and availability, book with delivery and an e-contract; admins manage bookings, delivery routes, GPS tracking, clients and partner marketing campaigns. Looks like a modern rental marketplace with a dark admin dashboard.">\n<meta name="theme-color"')
   .replace('<link rel="stylesheet" href="/styles.css">', () => '<style>\n' + R('public/styles.css') + '\n</style>')
-  .replace('<script src="/shared/core.js"></script>', () => '<script>window.EQUIPGO_DEMO=true;</script>\n<script>\n' + safe(R('shared/core.js')) + '\n</script>')
+  .replace('<script src="/shared/core.js"></script>', () => '<script>window.EQUIPGO_DEMO=true;window.EQUIPGO_HOSTED=true;</script>\n<script>\n' + safe(R('shared/core.js')) + '\n</script>')
+  .replace('<script src="/icons.js"></script>', () => '<script>\n' + safe(R('public/icons.js')) + '\n</script>')
   .replace('<script src="/api.js"></script>', () => '<script>\n' + safe(R('public/api.js')) + '\n</script>')
   .replace('<script src="/app.js"></script>', () => '<script>\n' + safe(R('public/app.js')) + '\n</script>');
 fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });

@@ -4,12 +4,12 @@
   "description": "EQUIPGO — منصة كراء المعدات الكهربائية والعدة (باتنة، الجزائر)",
   "main": "server/index.js",
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node --watch server/index.js",
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
     "build:demo": "node scripts/build-demo.js",
     "test": "node tests/core.test.js"
   },
-  "engines": { "node": ">=18" },
+  "engines": { "node": ">=22.5" },
   "license": "UNLICENSED",
   "private": true
 }

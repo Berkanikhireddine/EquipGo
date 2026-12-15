@@ -485,7 +485,7 @@
       name: str(a.name, 100, 'الاسم', true), nameFr: str(a.nameFr, 100, 'الاسم بالفرنسية'), categoryId: str(a.categoryId, 40, 'الفئة', true),
       brandId: a.brandId || null, dailyPrice: num(a.dailyPrice, 50, 1000000, 'السعر'), deposit: num(a.deposit, 0, 5000000, 'الضمان'),
       heavy: !!a.heavy, featured: !!a.featured, description: str(a.description, 800, 'الوصف'), specs: str(a.specs, 400, 'المواصفات'),
-      icon: str(a.icon, 8, 'الأيقونة') || '🔧', accessories: str(a.accessories, 300, 'الملحقات'), salePrice: a.salePrice ? num(a.salePrice, 0, 50000000, 'سعر البيع') : null
+      icon: str(a.icon, 20, 'الأيقونة') || 'wrench', ref: str(a.ref, 40, 'المرجع'), images: Array.isArray(a.images) ? a.images.filter(x => typeof x === 'string' && x.length < 200).slice(0, 8) : (e ? e.images || [] : []), accessories: str(a.accessories, 300, 'الملحقات'), salePrice: a.salePrice ? num(a.salePrice, 0, 50000000, 'سعر البيع') : null
     };
     if (!db.categories.some(c => c.id === data.categoryId)) fail('فئة غير صالحة');
     if (e) Object.assign(e, data);
@@ -552,7 +552,7 @@
     const data = {
       name: str(a.name, 60, 'الاسم', true), tagline: str(a.tagline, 120, 'الشعار'), color: /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : '#0F766E',
       tier: ['platinum', 'gold', 'silver', 'prospect'].includes(a.tier) ? a.tier : 'prospect', model: str(a.model, 40, 'النموذج') || 'consignment',
-      commission: num(a.commission || 0, 0, 60, 'العمولة'), contact: str(a.contact, 120, 'الاتصال'), country: str(a.country, 40, 'البلد')
+      commission: num(a.commission || 0, 0, 60, 'العمولة'), contact: str(a.contact, 120, 'الاتصال'), country: str(a.country, 60, 'البلد'), description: str(a.description, 600, 'الوصف'), logo: typeof a.logo === 'string' && a.logo.length < 200 ? a.logo : (br ? br.logo || null : null)
     };
     if (br) Object.assign(br, data); else { br = { id: uid('br'), ...data, since: today() }; db.brands.push(br); }
     audit(db, me, 'brand', br.name); return br.id;
@@ -618,8 +618,64 @@
     if (a.deliveryPerKm != null) s.deliveryPerKm = num(a.deliveryPerKm, 0, 500, 'سعر الكلم');
     if (a.lateMultiplier != null) s.lateMultiplier = num(a.lateMultiplier, 1, 5, 'معامل التأخير');
     if (a.autoConfirm != null) s.autoConfirm = !!a.autoConfirm;
+    if (a.demoBar != null) s.demoBar = !!a.demoBar;
     audit(db, me, 'settings', ''); return true;
   });
+
+  def('saveContent', ['admin'], (db, me, a) => {
+    const c = db.content || (db.content = {});
+    const textKeys = ['heroBadge', 'heroTitle', 'heroSub', 'shieldTitle', 'shieldSub', 'b2bTitle', 'b2bSub', 'companyTitle', 'companySub', 'about', 'address', 'phone', 'email', 'agency'];
+    textKeys.forEach(k => { if (a[k] != null) c[k] = str(a[k], 600, k); });
+    const listKeys = { steps: ['t', 'd'], shield: ['i', 't', 'd'], b2bModels: ['i', 't', 'd', 'p'] };
+    Object.entries(listKeys).forEach(([k, fields]) => {
+      if (Array.isArray(a[k])) c[k] = a[k].slice(0, 12).map(o => { const r = {}; fields.forEach(f => r[f] = str(o[f], 400, k)); return r; }).filter(o => o.t);
+    });
+    if (Array.isArray(a.b2bBenefits)) c.b2bBenefits = a.b2bBenefits.slice(0, 12).map(x => str(x, 300, 'b2b')).filter(Boolean);
+    if (Array.isArray(a.contract)) c.contract = a.contract.slice(0, 15).map(x => str(x, 400, 'contract')).filter(Boolean);
+    audit(db, me, 'content', Object.keys(a).filter(k => k[0] !== '_').join(','));
+    return true;
+  });
+  def('saveDriver', ['admin'], (db, me, a) => {
+    let d = a.id ? db.drivers.find(x => x.id === a.id) : null;
+    const data = { name: str(a.name, 80, 'الاسم', true), phone: str(a.phone, 20, 'الهاتف', true), vehicle: str(a.vehicle, 80, 'المركبة'), zone: str(a.zone, 120, 'المنطقة'), active: a.active !== false };
+    if (d) Object.assign(d, data); else { d = { id: uid('d'), ...data, createdAt: now() }; db.drivers.push(d); }
+    audit(db, me, 'driver', d.name); return d.id;
+  });
+  def('deleteDriver', ['admin'], (db, me, a) => {
+    if (db.bookings.some(b => b.driver === a.id && ['confirmed', 'out_for_delivery'].includes(b.status))) fail('السائق مُسند لعمليات جارية');
+    db.drivers = db.drivers.filter(x => x.id !== a.id); audit(db, me, 'driver_delete', a.id); return true;
+  });
+  def('createAccount', ['admin'], (db, me, a, ctx) => {
+    if (!ctx.hash) fail('غير متاح');
+    const role = ['partner', 'admin', 'client'].includes(a.role) ? a.role : 'client';
+    if (role === 'partner' && !db.brands.some(b => b.id === a.brandId)) fail('اختر العلامة');
+    const u = createUser(db, { ...a, phone: a.phone || '0660000000' }, ctx.hash);
+    u.role = role; if (role === 'partner') u.brandId = a.brandId;
+    audit(db, me, 'account_create', u.email + ' (' + role + ')'); return u.id;
+  });
+  def('setUserRole', ['admin'], (db, me, a) => {
+    const u = getU(db, a.userId); if (u.id === me.id) fail('لا يمكنك تغيير دورك');
+    if (!['client', 'partner', 'admin'].includes(a.role)) fail('دور غير صالح');
+    u.role = a.role; if (a.role === 'partner') u.brandId = a.brandId || u.brandId;
+    audit(db, me, 'role', u.email + ' → ' + a.role); return true;
+  });
+
+  // GPS data from a real tracker (server webhook) — updates the unit and checks the geofence
+  function gpsUpdate(db, trackerId, p) {
+    const u = db.units.find(x => x.gps && x.gps.trackerId === trackerId); if (!u) return null;
+    const g = u.gps, was = g.inFence !== false;
+    g.lat = num(p.lat, -90, 90, 'lat'); g.lng = num(p.lng, -180, 180, 'lng');
+    if (p.battery != null) g.battery = num(p.battery, 0, 100, 'battery');
+    if (p.speed != null) g.speed = num(p.speed, 0, 400, 'speed');
+    if (p.engineHours != null) g.engineHours = num(p.engineHours, 0, 1e6, 'hours');
+    g.lastSeen = now(); g.inFence = inPolygon(g.lat, g.lng, GEOFENCE);
+    if (was && !g.inFence) {
+      const b = db.bookings.find(x => x.unitId === u.id && x.status === 'active');
+      notify(db, 'admin', '🚨 خروج من النطاق الجغرافي', u.serial + ' غادرت ولاية باتنة', 'alert');
+      db.incidents.unshift({ id: uid('i'), at: now(), type: 'geofence', unitId: u.id, bookingId: b ? b.id : null, status: 'open', note: 'خروج ' + u.serial + ' من حدود الولاية' });
+    }
+    return u;
+  }
 
   // ---------- analytics ----------
   function brandStats(db, brandId) {
@@ -676,15 +732,15 @@
   function view(db, me) {
     const t = today();
     const pub = {
-      today: t, settings: { deliveryBase: db.settings.deliveryBase, deliveryPerKm: db.settings.deliveryPerKm, lateMultiplier: db.settings.lateMultiplier, activeWilayas: db.settings.activeWilayas, pipelineWilayas: db.settings.pipelineWilayas, autoConfirm: db.settings.autoConfirm },
+      today: t, content: db.content || DEFAULT_CONTENT, settings: { demoBar: db.settings.demoBar !== false, deliveryBase: db.settings.deliveryBase, deliveryPerKm: db.settings.deliveryPerKm, lateMultiplier: db.settings.lateMultiplier, activeWilayas: db.settings.activeWilayas, pipelineWilayas: db.settings.pipelineWilayas, autoConfirm: db.settings.autoConfirm },
       wilayas: WILAYAS, communes: COMMUNES, geofence: GEOFENCE, categories: db.categories,
-      brands: db.brands.filter(b => b.tier !== 'prospect').map(b => ({ id: b.id, name: b.name, tagline: b.tagline, color: b.color, tier: b.tier })),
+      brands: db.brands.filter(b => b.tier !== 'prospect').map(b => ({ id: b.id, name: b.name, tagline: b.tagline, color: b.color, tier: b.tier, logo: b.logo || null, description: b.description || '' })),
       equipment: db.equipment, units: db.units.map(u => ({ id: u.id, equipmentId: u.equipmentId, status: u.status, gps: !!u.gps })),
       busy: busyRanges(db),
       reviews: db.reviews.slice(0, 200).map(r => ({ id: r.id, equipmentId: r.equipmentId, userName: r.userName, stars: r.stars, text: r.text, at: r.at })),
       campaigns: db.campaigns.filter(c => c.status === 'active' && c.start <= t && c.end >= t).map(c => ({ id: c.id, brandId: c.brandId, name: c.name, headline: c.headline, type: c.type, equipmentIds: c.equipmentIds, promoCode: c.promoCode, end: c.end })),
       publicPromos: db.promos.filter(p => p.public && p.active).map(p => ({ code: p.code, label: p.label, type: p.type, value: p.value, brandId: p.brandId })),
-      stats: { clients: db.users.filter(u => u.role === 'client').length, rentals: db.bookings.filter(b => ['returned', 'closed'].includes(b.status)).length, units: db.units.length, communes: COMMUNES.length }
+      stats: { campaigns: { impressions: db.campaigns.reduce((s, c) => s + (c.impressions || 0), 0), clicks: db.campaigns.reduce((s, c) => s + (c.clicks || 0), 0), bookings: db.campaigns.reduce((s, c) => s + (c.bookings || 0), 0) }, leads: db.leads.length, returnRate: kpis(db).returnRate, returnsCount: db.bookings.filter(b => b.returnInfo).length, clients: db.users.filter(u => u.role === 'client').length, rentals: db.bookings.filter(b => ['returned', 'closed'].includes(b.status)).length, units: db.units.length, communes: COMMUNES.length }
     };
     if (!me) return pub;
     pub.me = publicUser(me);
@@ -707,195 +763,173 @@
     return pub;
   }
 
-  function run(db, me, action, args) {
+  function run(db, me, action, args, ctx) {
     const def = A[action];
     if (!def) fail('عملية غير معروفة');
     if (!def.roles.includes('public')) {
       if (!me) fail('يجب تسجيل الدخول');
       if (!def.roles.includes(me.role)) fail('ليست لديك صلاحية لهذه العملية');
     }
-    return def.fn(db, me, args || {});
+    return def.fn(db, me, args || {}, ctx || {});
   }
 
-  // ---------- seed (demo data for Batna) ----------
+  // ---------- seed: real catalogue only (no fabricated activity) ----------
+  const DEFAULT_CONTENT = {
+    heroBadge: 'الإطلاق الرسمي في ولاية باتنة',
+    heroTitle: 'لا تشترِ المعدة… اكرِها باليوم.',
+    heroSub: 'معدات كهربائية وعدة احترافية من علامات Crown وTotal وDeWalt/Stanley (Soficlef) للحرفيين، المقاولين، المؤسسات والأفراد. توصيل إلى بلديتك، ضمان شفاف، وعقد إلكتروني في دقيقتين.',
+    steps: [
+      { t: 'اختر معدتك', d: 'السعر اليومي، التوفر الحقيقي بالتاريخ، وتقييمات الزبائن بعد كل كراء.' },
+      { t: 'حدّد منطقتك وتاريخك', d: 'توصيل إلى بلديتك أو استلام من الوكالة، مع حساب فوري للتكلفة.' },
+      { t: 'وقّع العقد إلكترونياً', d: 'توثيق الهوية مرة واحدة، والدفع نقداً أو CIB أو الذهبية أو BaridiMob.' },
+      { t: 'استلم بالكود وأرجِع', d: 'تسليم بكود سري وقائمة فحص، واسترجاع الضمان عند الإرجاع السليم.' }
+    ],
+    shieldTitle: '8 طبقات تضمن رجوع كل معدة',
+    shieldSub: 'نظام إدارة مخاطر يجعل الكراء آمناً لنا، وللمُصنّعين والموزعين الذين يأتمنوننا على منتجاتهم.',
+    shield: [
+      { i: 'id', t: 'توثيق الهوية KYC', d: 'بطاقة التعريف البيومترية، صورة شخصية، إثبات السكن، والسجل التجاري للمؤسسات.' },
+      { i: 'money', t: 'ضمان مالي ذكي', d: 'مبلغ الضمان يتكيّف آلياً مع درجة ثقة الزبون: من -50% إلى ×2.' },
+      { i: 'pen', t: 'عقد إلكتروني', d: 'عقد كراء موقّع إلكترونياً بشروط واضحة وغرامة تأخير محددة.' },
+      { i: 'users', t: 'كفيل للمعدات الثقيلة', d: 'المعدات عالية القيمة تتطلب كفيلاً وهوية موثقة.' },
+      { i: 'gps', t: 'تتبع GPS وسياج جغرافي', d: 'إنذار فوري إذا خرجت المعدة من حدود الولاية، مع عداد ساعات التشغيل.' },
+      { i: 'lock', t: 'تسليم بكود OTP', d: 'لا تُسلَّم أي معدة بدون الكود السري وقائمة فحص مصوّرة.' },
+      { i: 'star', t: 'نظام تنقيط الزبائن', d: 'كل إرجاع في الوقت يرفع الدرجة، والتأخير يخفضها ويحدّ من الحجوزات.' },
+      { i: 'scale', t: 'تصعيد آلي', d: 'تذكير SMS ← اتصال ← إشعار الكفيل ← إعذار ← إجراء قانوني + قائمة سوداء.' }
+    ],
+    b2bTitle: 'قناة توزيع وتسويق جديدة لمُصنّعي وموزّعي المعدات في الجزائر',
+    b2bSub: 'الحرفي الجزائري يجرّب قبل أن يشتري. نضع منتجاتكم بين يديه، نقيس الطلب الحقيقي، ونحوّل المهتمين إلى مشترين لكم.',
+    b2bModels: [
+      { i: 'box', t: 'الإيداع واقتسام المداخيل', d: 'يزوّدنا الشريك بالمعدات، نُكريها ونقتسم المداخيل. المنتج يعمل ويُرى يومياً في الورشات.', p: 'اقتسام 25% – 35%' },
+      { i: 'star', t: 'الظهور المموّل', d: 'المنتجات في أعلى نتائج البحث والصفحة الرئيسية وإشعارات الحرفيين المستهدفين.', p: 'اشتراك شهري أو بالحملة' },
+      { i: 'repeat', t: 'جرّب قبل أن تشتري', d: 'كل زبون أعجبته المعدة يُرسل للشريك كعميل محتمل مؤهل، بموافقته.', p: 'عمولة على كل بيع' },
+      { i: 'chart', t: 'تقارير بيانات السوق', d: 'ما يطلبه الحرفيون، في أي بلدية، وفي أي موسم: بيانات حقيقية لقرارات التوزيع.', p: 'تقرير شهري لكل شريك' }
+    ],
+    b2bBenefits: ['بوابة شريك خاصة: الكراءات، المداخيل، المشاهدات، النقرات والعملاء المحتملون لحظياً', 'حماية كاملة للمنتجات: توثيق الهوية، ضمان، عقد، GPS على المعدات الثقيلة', 'صيانة دورية وسجل حالة لكل وحدة بالرقم التسلسلي', 'تقييمات حقيقية من الحرفيين بعد كل كراء', 'أكواد خصم وحملات خاصة بكل علامة', 'توسع وطني: باتنة ← الولايات المجاورة ← 58 ولاية'],
+    companyTitle: 'حساب مؤسسة بضمان مخفّض',
+    companySub: 'ضمان أقل بـ 25%، أولوية الحجز، فوترة شهرية، وتقارير استهلاك لكل ورشة. سجّل مؤسستك بالسجل التجاري.',
+    about: 'منصة جزائرية لكراء المعدات الكهربائية والعدة للحرفيين، المؤسسات والأفراد. انطلاقاً من باتنة نحو 58 ولاية.',
+    address: 'باتنة، الجزائر', phone: '', email: 'contact@equipgo.dz', agency: 'وكالة EQUIPGO — باتنة',
+    contract: ['يدفع الزبون ضماناً يُسترجع عند إرجاع المعدة سليمة وفي الوقت.', 'كل يوم تأخير يُحتسب بغرامة محددة من السعر اليومي وتُخصم من الضمان.', 'يلتزم الزبون باستعمال المعدة داخل الولاية؛ المعدات الثقيلة مجهزة بجهاز تتبع GPS.', 'أي ضرر ناتج عن سوء الاستعمال يتحمله الزبون حسب تقرير الفحص عند الإرجاع.', 'يُسلّم الزبون كود الاستلام للسائق شخصياً، ويُعدّ ذلك توقيعاً على محضر التسليم.', 'في حال عدم الإرجاع، يحق لـ EQUIPGO اتخاذ الإجراءات القانونية وإدراج الزبون في القائمة السوداء.']
+  };
+
   function seed(hashFn) {
     const t = today();
     const db = {
-      version: 1, users: [], categories: [], brands: [], equipment: [], units: [], bookings: [], reviews: [], promos: [],
-      campaigns: [], leads: [], notifications: [], audit: [], incidents: [], broadcasts: [],
-      drivers: [
-        { id: 'd1', name: 'رياض بن علي', phone: '0661 22 33 44', vehicle: 'Hyundai H100 — 05-123', zone: 'باتنة / تازولت / فسديس' },
-        { id: 'd2', name: 'كمال سعدي', phone: '0770 55 66 77', vehicle: 'Renault Master — 05-456', zone: 'عين التوتة / بريكة / نقاوس' },
-        { id: 'd3', name: 'سليم مرزوقي', phone: '0550 88 99 00', vehicle: 'Peugeot Partner — 05-789', zone: 'أريس / تيمقاد / الشمرة' }
-      ],
-      settings: { deliveryBase: 300, deliveryPerKm: 12, lateMultiplier: 1.5, autoConfirm: true, activeWilayas: ['05'], pipelineWilayas: ['07', '40', '04', '19', '25'] }
+      version: 2, users: [], categories: [], brands: [], equipment: [], units: [], bookings: [], reviews: [], promos: [],
+      campaigns: [], leads: [], notifications: [], audit: [], incidents: [], broadcasts: [], drivers: [], contacts: [],
+      content: JSON.parse(JSON.stringify(DEFAULT_CONTENT)),
+      settings: { deliveryBase: 300, deliveryPerKm: 12, lateMultiplier: 1.5, autoConfirm: true, demoBar: true, activeWilayas: ['05'], pipelineWilayas: ['07', '40', '04', '19', '25'], depot: 'batna' }
     };
     db.categories = [
-      ['drill', 'الثقب والتكسير', 'Perçage & démolition', '🛠️', '#0EA5E9'],
-      ['cut', 'القطع والجلخ', 'Coupe & meulage', '⚙️', '#F97316'],
-      ['concrete', 'الخرسانة والبناء', 'Béton & maçonnerie', '🧱', '#A16207'],
-      ['weld', 'اللحام', 'Soudure', '🔥', '#DC2626'],
-      ['power', 'المولدات والضاغطات', 'Groupes & compresseurs', '⚡', '#CA8A04'],
-      ['clean', 'التنظيف', 'Nettoyage', '💧', '#0891B2'],
-      ['garden', 'البستنة', 'Jardinage', '🌿', '#16A34A'],
-      ['access', 'السقالات والسلالم', 'Échafaudage & accès', '🪜', '#7C3AED'],
-      ['measure', 'القياس والليزر', 'Mesure & laser', '📐', '#DB2777'],
-      ['hand', 'العدة اليدوية', 'Outillage à main', '🔩', '#475569'],
-      ['heavy', 'المعدات الثقيلة', 'Engins & matériel lourd', '🚜', '#B45309']
+      ['drill', 'الثقب والتكسير', 'Perçage & démolition', 'sds', '#0369A1'],
+      ['cut', 'القطع والجلخ', 'Coupe & meulage', 'grinder', '#C2410C'],
+      ['wood', 'النجارة والصنفرة', 'Bois & ponçage', 'sander', '#A16207'],
+      ['measure', 'القياس والليزر', 'Mesure & laser', 'laser', '#BE185D'],
+      ['fix', 'الشدّ والتثبيت', 'Vissage & serrage', 'impact', '#4338CA'],
+      ['concrete', 'الخرسانة والبناء', 'Béton & maçonnerie', 'mixer', '#78716C'],
+      ['weld', 'اللحام', 'Soudure', 'welder', '#B91C1C'],
+      ['power', 'المولدات والضاغطات', 'Groupes & compresseurs', 'generator', '#B45309'],
+      ['clean', 'التنظيف', 'Nettoyage', 'washer', '#0E7490'],
+      ['access', 'السقالات والسلالم', 'Échafaudage & accès', 'scaffold', '#6D28D9'],
+      ['hand', 'العدة اليدوية', 'Outillage à main', 'wrench', '#334155'],
+      ['heavy', 'المعدات الثقيلة', 'Engins & matériel lourd', 'loader', '#92400E']
     ].map(([id, name, fr, icon, color]) => ({ id, name, fr, icon, color }));
 
     db.brands = [
-      { id: 'br_volt', name: 'VoltPro', tagline: 'أدوات كهربائية احترافية', color: '#E11D48', tier: 'gold', model: 'consignment', commission: 25, contact: 'partners@voltpro.example', country: 'شريك تجريبي', since: addDays(t, -120) },
-      { id: 'br_forge', name: 'ForgeMax', tagline: 'لحام، ضاغطات ومولدات', color: '#2563EB', tier: 'silver', model: 'sponsored', commission: 20, contact: 'b2b@forgemax.example', country: 'شريك تجريبي', since: addDays(t, -60) },
-      { id: 'br_clef', name: 'ClefLine', tagline: 'مفاتيح وعدة يدوية دقيقة', color: '#059669', tier: 'silver', model: 'consignment', commission: 30, contact: 'trade@clefline.example', country: 'شريك تجريبي', since: addDays(t, -45) },
-      { id: 'br_aqua', name: 'AquaJet', tagline: 'حلول التنظيف بالضغط', color: '#0891B2', tier: 'prospect', model: 'trial', commission: 15, contact: 'contact@aquajet.example', country: 'في التفاوض', since: t }
+      { id: 'br_crown', name: 'CROWN', tagline: 'أدوات كهربائية للحرفيين والمحترفين', color: '#C8102E', tier: 'gold', model: 'consignment', commission: 25, contact: '', country: 'شريك', since: t, logo: null, description: 'علامة أدوات كهربائية واسعة الانتشار في السوق الجزائرية: مثاقب، مثاقب تكسير، أدوات قياس بالليزر وأدوات الصنفرة.' },
+      { id: 'br_total', name: 'TOTAL', tagline: 'حلول متكاملة في الأدوات الكهربائية واليدوية', color: '#F2A900', tier: 'gold', model: 'consignment', commission: 25, contact: '', country: 'شريك', since: t, logo: null, description: 'علامة أدوات بكتالوج واسع من الأدوات الكهربائية واليدوية والملحقات، موجهة للمحترفين والهواة.' },
+      { id: 'br_soficlef', name: 'SOFICLEF', tagline: 'الموزع الجزائري لـ DeWalt وStanley وBlack+Decker', color: '#1F3A93', tier: 'platinum', model: 'consignment', commission: 25, contact: '', country: 'الجزائر — بومرداس', since: t, logo: null, description: 'مؤسسة جزائرية تأسست سنة 1994، وقّعت شراكة مع Stanley Black & Decker لتسويق أدوات DeWalt وStanley وBlack+Decker في الجزائر.' }
     ];
 
-    const eqData = [
-      // id, name, fr, cat, brand, daily, deposit, units, icon, heavy, featured, sale, specs, accessories
-      ['drill1', 'مثقاب كهربائي 800 واط', 'Perceuse à percussion 800W', 'drill', 'br_volt', 700, 5000, 5, '🔩', 0, 1, 14500, '800W • 0-3000 tr/min • mandrin 13mm', 'علبة رؤوس ثقب، مقبض جانبي'],
-      ['sds1', 'مثقاب تكسير SDS-Plus 1050 واط', 'Perforateur SDS-Plus 1050W', 'drill', 'br_volt', 1500, 12000, 4, '🛠️', 0, 1, 32000, '1050W • 3.5 J • 3 modes', 'رؤوس SDS، حقيبة، نظارات'],
-      ['jack1', 'مطرقة هدم 15 كغ', 'Marteau-piqueur 15kg', 'drill', 'br_volt', 3500, 30000, 2, '⛏️', 0, 0, 78000, '1500W • 45 J • HEX 30', 'إزميل مسطح ومدبب، قفازات'],
-      ['grind1', 'جلاخة 125 مم', 'Meuleuse 125mm 900W', 'cut', 'br_volt', 600, 4000, 6, '⚙️', 0, 0, 9800, '900W • 11000 tr/min', 'أقراص قطع ×5، واقي'],
-      ['grind2', 'جلاخة كبيرة 230 مم', 'Meuleuse 230mm 2400W', 'cut', 'br_volt', 900, 7000, 3, '⚙️', 0, 0, 18500, '2400W • 6500 tr/min', 'أقراص ×3، مقبض'],
-      ['saw1', 'منشار دائري 1400 واط', 'Scie circulaire 1400W', 'cut', 'br_volt', 1200, 9000, 3, '🪚', 0, 1, 21000, '1400W • lame 190mm • 65mm', 'شفرة خشب، دليل موازي'],
-      ['tile1', 'آلة قطع البلاط 800 مم', 'Coupe-carrelage électrique', 'cut', null, 1400, 12000, 2, '🔲', 0, 0, null, '800W • coupe 800mm • refroidissement eau', 'قرص ماسي'],
-      ['mixer1', 'خلاطة خرسانة 160 لتر', 'Bétonnière 160L', 'concrete', null, 2500, 20000, 4, '🧱', 0, 1, null, '650W • 160L • roues', '—'],
-      ['vib1', 'هزاز خرسانة', 'Vibreur à béton 2.2kW', 'concrete', 'br_forge', 1800, 15000, 2, '〰️', 0, 0, 42000, '2200W • aiguille 38mm × 4m', 'خرطوم 4 م'],
-      ['plate1', 'صفيحة دك هزازة', 'Plaque vibrante 90kg', 'concrete', 'br_forge', 3000, 35000, 2, '🟫', 1, 0, 165000, 'Moteur essence 5.5 HP • 90kg', 'خزان وقود'],
-      ['weld1', 'آلة لحام إنفرتر 200A', 'Poste à souder Inverter 200A', 'weld', 'br_forge', 1500, 12000, 4, '🔥', 0, 1, 28000, '200A • MMA • 230V', 'قناع، ملقط، كابل أرضي'],
-      ['mig1', 'آلة لحام MIG 250A', 'Poste MIG-MAG 250A', 'weld', 'br_forge', 2800, 30000, 2, '🔥', 0, 0, 89000, '250A • fil 0.8-1.0 • gaz', 'منظم غاز، بكرة سلك'],
-      ['gen1', 'مولد كهربائي 3.5 كيلوفولت أمبير', 'Groupe électrogène 3.5kVA', 'power', 'br_forge', 3000, 35000, 3, '⚡', 1, 1, 95000, 'Essence • 3.5kVA • 11h autonomie', 'كابل تمديد 20 م'],
-      ['comp1', 'ضاغط هواء 50 لتر', 'Compresseur 50L 2HP', 'power', 'br_forge', 1800, 15000, 3, '🎈', 0, 0, 36000, '2HP • 8 bar • 50L', 'مسدس نفخ، خرطوم'],
-      ['hp1', 'مضخة تنظيف بالضغط 150 بار', 'Nettoyeur haute pression 150 bar', 'clean', 'br_aqua', 1500, 10000, 3, '💧', 0, 0, 34000, '2100W • 150 bar • 450 L/h', 'رأس دوار، خرطوم 8 م'],
-      ['vac1', 'مكنسة ورشة صناعية', 'Aspirateur de chantier 30L', 'clean', null, 900, 6000, 3, '🌀', 0, 0, null, '1400W • 30L • eau & poussière', 'فلتر إضافي'],
-      ['brush1', 'آلة قص الأعشاب', 'Débroussailleuse thermique 52cc', 'garden', null, 1500, 12000, 3, '🌿', 0, 0, null, '52cc • harnais • fil + lame', 'خوذة حماية'],
-      ['scaf1', 'سقالة متحركة 6 م', 'Échafaudage roulant 6m', 'access', null, 1200, 15000, 4, '🏗️', 0, 0, null, 'Hauteur 6m • plateforme 1.8m • roues freinées', 'حواجز حماية'],
-      ['ladder1', 'سلم ألمنيوم 3 أجزاء', 'Échelle alu 3 plans 3×9', 'access', null, 500, 4000, 5, '🪜', 0, 0, null, '3 × 9 marches • 7.5m', '—'],
-      ['laser1', 'ميزان ليزر خطي', 'Niveau laser croix 360°', 'measure', 'br_volt', 1200, 10000, 3, '📐', 0, 1, 24000, '3×360° • vert • 30m', 'حامل ثلاثي، نظارات'],
-      ['keys1', 'طقم مفاتيح احترافي 120 قطعة', 'Coffret clés & douilles 120 pcs', 'hand', 'br_clef', 400, 3000, 6, '🔧', 0, 1, 12500, 'Chrome-vanadium • 1/4" & 1/2"', 'حقيبة معدنية'],
-      ['keys2', 'طقم مفاتيح عزم', 'Clé dynamométrique 40-210 Nm', 'hand', 'br_clef', 500, 4000, 3, '🔩', 0, 0, 9500, '40-210 Nm • précision ±4%', '—'],
-      ['loader1', 'آلة تحميل صغيرة', 'Mini-chargeuse compacte', 'heavy', null, 15000, 250000, 2, '🚜', 1, 1, null, 'Diesel 50HP • godet 0.4m³ • opérateur en option', 'دلو، شوكة'],
-      ['mini1', 'حفارة صغيرة 1.7 طن', 'Mini-pelle 1.7T', 'heavy', null, 18000, 300000, 1, '🏗️', 1, 0, null, '1.7T • profondeur 2.3m • 3 godets', '3 دلاء']
+    // id, name(ar), name(fr), cat, brand, ref, daily, deposit, units, icon, heavy, featured, specs, accessories
+    const P = [
+      ['ct10065', 'مثقاب بالطرق 600 واط', 'Perceuse à percussion 600W 13mm', 'drill', 'br_crown', 'CT10065', 500, 3000, 4, 'drill', 0, 1, '600W • mandrin 13 mm • percussion', 'مقبض جانبي، محدد العمق'],
+      ['ct10129', 'مثقاب بالطرق 750 واط', 'Perceuse à percussion 750W 13mm', 'drill', 'br_crown', 'CT10129', 600, 3500, 3, 'drill', 0, 0, '750W • mandrin 13 mm • percussion', 'مقبض جانبي'],
+      ['ct18182', 'مثقاب تكسير 800 واط', 'Marteau perforateur 800W', 'drill', 'br_crown', 'CT18182-BMC', 1200, 9000, 3, 'sds', 0, 1, '800W • SDS-plus • coffret', 'حقيبة، رؤوس SDS'],
+      ['ct12018', 'مفك صدمي كهربائي 900 واط', 'Clé à choc électrique 900W 320Nm 1/2"', 'fix', 'br_crown', 'CT12018', 1000, 8000, 2, 'impact', 0, 0, '900W • 320 Nm • carré 1/2"', 'لقم'],
+      ['ct44047', 'ميزان ليزر خطّان أخضر 30 م', 'Niveau laser autonivelant 2 lignes vert 30m', 'measure', 'br_crown', 'CT44047', 1000, 9000, 2, 'laser', 0, 1, '2 lignes • vert • 30 m • autonivelant', 'حامل'],
+      ['ct44031', 'مقياس مسافة ليزر 100 م', 'Télémètre laser 100m', 'measure', 'br_crown', 'CT44031', 500, 5000, 2, 'measure', 0, 0, 'Portée 100 m', 'غلاف'],
+      ['ct13609', 'آلة صنفرة الجدران 750 واط', 'Ponceuse murale 750W 180mm', 'wood', 'br_crown', 'CT13609', 1500, 12000, 2, 'sander', 0, 1, '750W • plateau 180 mm', 'أقراص صنفرة، خرطوم شفط'],
+      ['ct11020', 'آلة تفريز (روتر) 430 واط', 'Affleureuse 430W 6mm', 'wood', 'br_crown', 'CT11020', 700, 5000, 2, 'router', 0, 0, '430W • pince 6 mm', 'دليل'],
+      ['th308268', 'مثقاب تكسير 800 واط', 'Perforateur 800W', 'drill', 'br_total', 'TH308268', 1200, 9000, 3, 'sds', 0, 1, '800W • SDS-plus', 'رؤوس ثقب، حقيبة'],
+      ['th110286', 'مثقاب تكسير 1050 واط', 'Perforateur 1050W + 2 burins + 3 forets', 'drill', 'br_total', 'TH110286', 1500, 12000, 3, 'sds', 0, 0, '1050W • SDS-plus • 2 burins, 3 forets', 'إزميلان، 3 رؤوس'],
+      ['th118366', 'مثقاب تكسير ثقيل 1800 واط', 'Perforateur 1800W 36mm', 'drill', 'br_total', 'TH118366', 2500, 20000, 2, 'breaker', 0, 1, '1800W • Ø 36 mm', 'إزميل، رؤوس'],
+      ['tg109125565', 'جلاخة 125 مم بمتغير سرعة', "Meuleuse d'angle 900W 125mm + variateur", 'cut', 'br_total', 'TG109125565', 600, 4000, 4, 'grinder', 0, 0, '900W • Ø 125 mm • variateur', 'واقي، مقبض'],
+      ['tg11512536', 'جلاخة 125 مم 1500 واط', 'Meuleuse 125mm 1500W', 'cut', 'br_total', 'TG11512536', 800, 5000, 3, 'grinder', 0, 1, '1500W • Ø 125 mm • 9300 tr/min', 'واقي، مقبض'],
+      ['tg1262306', 'جلاخة كبيرة 230 مم 2600 واط', "Meuleuse d'angle 2600W 230mm", 'cut', 'br_total', 'TG1262306', 1000, 8000, 2, 'grinder', 0, 0, '2600W • Ø 230 mm', 'واقي، مقبض'],
+      ['d25133k', 'مثقاب تكسير DeWalt SDS-plus', 'DeWalt D25133K perforateur SDS-plus 800W', 'drill', 'br_soficlef', 'D25133K', 1800, 15000, 3, 'sds', 0, 1, '800W • SDS-plus • 3 modes', 'حقيبة'],
+      ['dwe4157', 'جلاخة DeWalt 125 مم', "DeWalt DWE4157 meuleuse d'angle 125mm 900W", 'cut', 'br_soficlef', 'DWE4157', 900, 7000, 3, 'grinder', 0, 0, '900W • Ø 125 mm', 'واقي، مقبض'],
+      ['dwe492', 'جلاخة DeWalt 230 مم', "DeWalt DWE492 meuleuse d'angle 230mm 2200W", 'cut', 'br_soficlef', 'DWE492', 1200, 10000, 2, 'grinder', 0, 0, '2200W • Ø 230 mm', 'واقي، مقبض'],
+      ['dwe575', 'منشار دائري DeWalt 190 مم', 'DeWalt DWE575 scie circulaire 190mm 1600W', 'wood', 'br_soficlef', 'DWE575', 1500, 12000, 2, 'saw', 0, 1, '1600W • lame 190 mm', 'شفرة، دليل موازي'],
+      ['d25899k', 'مطرقة هدم DeWalt SDS-max', 'DeWalt D25899K marteau démolisseur SDS-max', 'drill', 'br_soficlef', 'D25899K', 4000, 40000, 1, 'breaker', 0, 0, 'SDS-max • démolition', 'إزميل، حقيبة'],
+      ['stanley-kit', 'طقم عدة يدوية Stanley', 'Coffret outillage à main Stanley', 'hand', 'br_soficlef', '', 400, 3000, 4, 'wrench', 0, 0, 'Coffret mécanique', 'حقيبة'],
+      ['mixer160', 'خلاطة خرسانة 160 لتر', 'Bétonnière 160L', 'concrete', null, '', 2500, 20000, 3, 'mixer', 0, 1, '160 L', ''],
+      ['plate90', 'صفيحة دك هزازة', 'Plaque vibrante', 'concrete', null, '', 3000, 35000, 1, 'plate', 1, 0, 'Moteur thermique', ''],
+      ['tile800', 'آلة قطع البلاط', 'Coupe-carrelage électrique', 'cut', null, '', 1400, 12000, 2, 'tile', 0, 0, 'Coupe à eau', 'قرص ماسي'],
+      ['weld200', 'آلة لحام إنفرتر 200A', 'Poste à souder Inverter 200A', 'weld', null, '', 1500, 12000, 3, 'welder', 0, 0, '200A • MMA', 'قناع، ملقط، كابل أرضي'],
+      ['gen35', 'مولد كهربائي 3.5 كيلوفولت أمبير', 'Groupe électrogène 3.5kVA', 'power', null, '', 3000, 35000, 2, 'generator', 1, 1, 'Essence • 3.5 kVA', 'كابل تمديد'],
+      ['comp50', 'ضاغط هواء 50 لتر', 'Compresseur 50L', 'power', null, '', 1800, 15000, 2, 'compressor', 0, 0, '50 L • 8 bar', 'خرطوم، مسدس نفخ'],
+      ['hp150', 'مضخة تنظيف بالضغط', 'Nettoyeur haute pression', 'clean', null, '', 1500, 10000, 2, 'washer', 0, 0, 'Haute pression', 'خرطوم'],
+      ['scaf6', 'سقالة متحركة 6 م', 'Échafaudage roulant 6m', 'access', null, '', 1200, 15000, 3, 'scaffold', 0, 0, 'Hauteur 6 m • roues freinées', 'حواجز حماية'],
+      ['ladder3', 'سلم ألمنيوم 3 أجزاء', 'Échelle alu 3 plans', 'access', null, '', 500, 4000, 3, 'ladder', 0, 0, '3 plans', ''],
+      ['loader', 'آلة تحميل صغيرة', 'Mini-chargeuse compacte', 'heavy', null, '', 15000, 250000, 1, 'loader', 1, 0, 'Diesel • godet 0.4 m³', 'دلو']
     ];
-    const descs = {
-      drill: 'مثالية لأعمال الكهرباء، التركيب والثقب في الخشب والحديد والآجر.', cut: 'للقطع الدقيق والآمن في ورشات البناء والحدادة.',
-      concrete: 'لتسريع أشغال البناء والصب ورفع جودة الخرسانة.', weld: 'لأعمال الحدادة والتلحيم في الورشة أو الموقع.',
-      power: 'طاقة موثوقة في المواقع بدون كهرباء أو للأدوات الهوائية.', clean: 'لتنظيف الواجهات، الساحات والورشات بقوة.',
-      garden: 'لتنظيف الحدائق والأراضي بسرعة.', access: 'للعمل في المرتفعات بأمان وفق معايير السلامة.', measure: 'لتسوية دقيقة في التبليط والجبس والتركيب.',
-      hand: 'عدة يدوية بجودة احترافية للميكانيك والصيانة.', heavy: 'معدات ثقيلة مجهزة بجهاز تتبع GPS وتتطلب كفيلاً وهوية موثقة.'
-    };
-    eqData.forEach(([id, name, fr, cat, brand, daily, dep, n, icon, heavy, featured, sale, specs, acc]) => {
-      const e = { id: 'e_' + id, name, nameFr: fr, categoryId: cat, brandId: brand, dailyPrice: daily, deposit: dep, icon, heavy: !!heavy, featured: !!featured, salePrice: sale, specs, accessories: acc, description: descs[cat], rating: 0, reviewsCount: 0, views: 20 + Math.floor(Math.random() * 300), createdAt: addDays(t, -150) + 'T08:00:00.000Z' };
+    const descs = { drill: 'للثقب والتكسير في الخرسانة والآجر والحديد والخشب، لأعمال الكهرباء والتركيب والترميم.', cut: 'للقطع والجلخ في ورشات البناء والحدادة والتبليط.', wood: 'لأعمال النجارة والصنفرة والتشطيب.', measure: 'لقياس وتسوية دقيقة في التبليط والجبس والتركيب.', fix: 'لشدّ وفك البراغي والصواميل بسرعة.', concrete: 'لتسريع أشغال البناء والصب.', weld: 'لأعمال الحدادة والتلحيم.', power: 'طاقة موثوقة في المواقع بدون كهرباء أو للأدوات الهوائية.', clean: 'لتنظيف الواجهات والساحات والورشات.', access: 'للعمل في المرتفعات بأمان.', hand: 'عدة يدوية للميكانيك والصيانة.', heavy: 'معدات ثقيلة مجهزة بجهاز تتبع GPS وتتطلب كفيلاً وهوية موثقة.' };
+    P.forEach(([id, name, fr, cat, brand, ref, daily, dep, n, icon, heavy, featured, specs, acc]) => {
+      const e = { id: 'e_' + id, name, nameFr: fr, ref, categoryId: cat, brandId: brand, dailyPrice: daily, deposit: dep, icon, heavy: !!heavy, featured: !!featured, salePrice: null, specs, accessories: acc, description: descs[cat], images: [], rating: 0, reviewsCount: 0, views: 0, createdAt: now() };
       db.equipment.push(e);
-      for (let i = 0; i < n; i++) newUnit(db, e, heavy || (daily >= 2500 && i === 0));
+      for (let i = 0; i < n; i++) newUnit(db, e, heavy);
     });
 
-    const mk = (role, name, email, pw, extra) => { const u = { id: 'u_' + email.split('@')[0], role, name, email, phone: '0661000000', passHash: hashFn(pw), accountType: 'individual', company: '', commune: 'batna', wilaya: '05', kyc: { status: 'none' }, trustScore: 60, trustHistory: [], points: 0, referralCode: 'EQ' + rnd(5), blacklisted: false, createdAt: addDays(t, -100) + 'T09:00:00.000Z', ...extra }; db.users.push(u); return u; };
-    mk('admin', 'مدير EQUIPGO', 'admin@equipgo.dz', 'Admin@2026', { phone: '0661000001' });
-    const client = mk('client', 'يوسف بن عمر', 'client@equipgo.dz', 'Client@2026', { phone: '0661234567', commune: 'batna', kyc: { status: 'verified', nin: '109990000000000001', idDoc: true, selfie: true, proofAddress: true, at: addDays(t, -80) }, trustScore: 78, points: 640, referralCode: 'EQ10520' });
-    mk('partner', 'مسؤول شراكات VoltPro', 'partner@equipgo.dz', 'Partner@2026', { brandId: 'br_volt', phone: '0661000003' });
-    const people = [
-      ['أمين بوزيد', 'individual', '', 'tazoult', 'verified', 88], ['سارة خالدي', 'individual', '', 'batna', 'verified', 72],
-      ['مؤسسة الأوراس للبناء', 'company', 'SARL Aurès Bâtiment', 'batna', 'verified', 91], ['نبيل رحماني', 'individual', '', 'ain-touta', 'submitted', 60],
-      ['شركة بريكة للأشغال', 'company', 'EURL Barika Travaux', 'barika', 'verified', 83], ['مراد تواتي', 'individual', '', 'arris', 'none', 45],
-      ['حمزة زروال', 'individual', '', 'merouana', 'verified', 67], ['ورشة النجاح للحدادة', 'company', 'Atelier En-Nadjah', 'fesdis', 'submitted', 70],
-      ['إسماعيل قاسمي', 'individual', '', 'ngaous', 'none', 33], ['رضا مزيان', 'individual', '', 'timgad', 'verified', 76]
-    ];
-    const clients = [client];
-    people.forEach(([name, type, company, com, kyc, score], i) => {
-      const u = mk('client', name, 'client' + (i + 2) + '@demo.dz', 'Demo@2026x', { accountType: type, company, commune: com, phone: '06' + rnd(8), kyc: { status: kyc, nin: kyc !== 'none' ? '1099' + rnd(14) : undefined, idDoc: kyc !== 'none', selfie: kyc !== 'none', proofAddress: kyc !== 'none', rc: type === 'company' ? '05/00-' + rnd(7) + 'B' + rnd(2) : '' }, trustScore: score, points: Math.floor(Math.random() * 900) });
-      if (score < 40) { u.blacklisted = false; u.trustHistory.push({ at: addDays(t, -20), delta: -21, reason: 'تأخر 4 أيام', score }); }
-      clients.push(u);
+    const mk = (role, name, email, pw, extra) => { const u = { id: 'u_' + email.split('@')[0].replace(/\W/g, '_'), role, name, email, phone: '', passHash: hashFn(pw), accountType: 'individual', company: '', commune: 'batna', wilaya: '05', kyc: { status: 'none' }, trustScore: 60, trustHistory: [], points: 0, referralCode: 'EQ' + rnd(5), blacklisted: false, createdAt: now(), ...extra }; db.users.push(u); return u; };
+    mk('admin', 'إدارة EQUIPGO', 'admin@equipgo.dz', 'Admin@2026');
+    mk('client', 'حساب زبون تجريبي', 'client@equipgo.dz', 'Client@2026', { phone: '0661234567' });
+    mk('partner', 'بوابة CROWN', 'crown@equipgo.dz', 'Crown@2026', { brandId: 'br_crown' });
+    mk('partner', 'بوابة TOTAL', 'total@equipgo.dz', 'Total@2026', { brandId: 'br_total' });
+    mk('partner', 'بوابة SOFICLEF', 'soficlef@equipgo.dz', 'Soficlef@2026', { brandId: 'br_soficlef' });
+    db.promos = [{ code: 'BATNA10', type: 'percent', value: 10, expires: addDays(t, 90), maxUses: 500, minDays: null, brandId: null, active: true, public: true, label: 'إطلاق باتنة: -10% على كل الكراء', uses: 0 }];
+    audit(db, null, 'init', 'تهيئة قاعدة البيانات: الكتالوج والحسابات');
+    return db;
+  }
+
+
+  // ---------- persistence helpers (row-level diff, used by SQLite server and the hosted database) ----------
+  const COLLECTIONS = ['users', 'categories', 'brands', 'equipment', 'units', 'bookings', 'reviews', 'promos', 'campaigns', 'leads', 'notifications', 'audit', 'incidents', 'broadcasts', 'drivers', 'contacts'];
+  const keyOf = (coll, r) => coll === 'promos' ? r.code : r.id;
+  function toIndex(db) {
+    const idx = {};
+    COLLECTIONS.forEach(c => { idx[c] = {}; (db[c] || []).forEach(r => { idx[c][keyOf(c, r)] = JSON.stringify(r); }); });
+    idx.meta = { settings: JSON.stringify(db.settings), content: JSON.stringify(db.content || {}) };
+    return idx;
+  }
+  function diff(prev, db) {
+    const next = toIndex(db), up = [], del = [];
+    Object.keys(next).forEach(c => {
+      const a = prev[c] || {}, b = next[c];
+      Object.keys(b).forEach(id => { if (a[id] !== b[id]) up.push({ coll: c, id, row: JSON.parse(b[id]) }); });
+      Object.keys(a).forEach(id => { if (!(id in b)) del.push({ coll: c, id }); });
     });
-
-    db.promos = [
-      { code: 'BATNA10', type: 'percent', value: 10, expires: addDays(t, 60), maxUses: 500, minDays: null, brandId: null, active: true, public: true, label: 'إطلاق باتنة: -10% على كل الكراء', uses: 37 },
-      { code: 'VOLT20', type: 'percent', value: 20, expires: addDays(t, 30), maxUses: 200, minDays: 2, brandId: 'br_volt', active: true, public: true, label: 'VoltPro: -20% لمدة يومين فأكثر', uses: 18 },
-      { code: 'PRO2026', type: 'fixed', value: 1500, expires: addDays(t, 90), maxUses: null, minDays: 5, brandId: null, active: true, public: false, label: 'للمؤسسات: 1500 دج خصم', uses: 6 }
-    ];
-    db.campaigns = [
-      { id: 'c_volt', brandId: 'br_volt', name: 'جرّب قبل أن تشتري — VoltPro', headline: 'جرّب أدوات VoltPro الاحترافية بـ -20% واحصل على عرض شراء حصري', type: 'trial', equipmentIds: ['e_sds1', 'e_drill1', 'e_laser1'], start: addDays(t, -20), end: addDays(t, 25), budget: 150000, status: 'active', promoCode: 'VOLT20', impressions: 4830, clicks: 612, bookings: 41, createdAt: addDays(t, -20) },
-      { id: 'c_forge', brandId: 'br_forge', name: 'موسم الحدادة — ForgeMax', headline: 'آلات لحام ForgeMax متوفرة في كل بلديات باتنة مع توصيل في نفس اليوم', type: 'featured', equipmentIds: ['e_weld1', 'e_mig1', 'e_gen1'], start: addDays(t, -10), end: addDays(t, 35), budget: 90000, status: 'active', promoCode: null, impressions: 2210, clicks: 280, bookings: 17, createdAt: addDays(t, -10) },
-      { id: 'c_clef', brandId: 'br_clef', name: 'مفاتيح ClefLine للميكانيكيين', headline: 'طقم 120 قطعة بـ 400 دج لليوم فقط', type: 'banner', equipmentIds: ['e_keys1'], start: addDays(t, -40), end: addDays(t, -5), budget: 40000, status: 'active', promoCode: null, impressions: 3100, clicks: 190, bookings: 22, createdAt: addDays(t, -40) }
-    ];
-
-    // historical bookings
-    const statusOf = (start, end) => end < t ? 'closed' : start <= t ? 'active' : 'confirmed';
-    const reviewsTxt = ['معدة نظيفة وتعمل بشكل ممتاز، التوصيل كان سريعاً', 'خدمة احترافية والسعر مناسب جداً', 'وفّرت علي شراء آلة لا أحتاجها إلا نادراً', 'السائق كان محترماً وشرح لي طريقة الاستعمال', 'جيدة لكن البطارية تحتاج تغيير', 'أنصح بها للحرفيين، الضمان استرجعته كاملاً'];
-    let k = 0;
-    for (let i = 0; i < 46; i++) {
-      const eq = db.equipment[(i * 7) % db.equipment.length];
-      const cl = clients[1 + (i % (clients.length - 1))];
-      const startOff = -58 + Math.floor(i * 1.3);
-      const days = 1 + (i % 5) + (eq.heavy ? 1 : 0);
-      const start = addDays(t, startOff), end = addDays(start, days - 1);
-      const units = db.units.filter(u => u.equipmentId === eq.id);
-      const unit = units.find(u => !db.bookings.some(b => b.unitId === u.id && overlaps(start, end, b.start, b.end) && b.status !== 'cancelled'));
-      if (!unit) continue;
-      const st = statusOf(start, end);
-      if (st !== 'closed') continue; // keep history clean; current ones added below
-      const q = { days, rate: eq.dailyPrice, base: eq.dailyPrice * days, durationDiscount: days >= 3 ? Math.round(eq.dailyPrice * days * .05) : 0, promoDiscount: 0, deliveryFee: i % 2 ? deliveryFee(db, cl.commune).fee * 2 : 0, deposit: round50(eq.deposit * depositFactor(cl)), pointsEarned: 0 };
-      q.total = q.base - q.durationDiscount + q.deliveryFee; q.pointsEarned = Math.floor(q.total / 100);
-      const late = i % 11 === 3 ? 2 : 0;
-      const b = { id: 'b_h' + i, code: 'EQ-' + (300100 + i), userId: cl.id, equipmentId: eq.id, unitId: unit.id, start, end, days, commune: i % 2 ? cl.commune : 'batna', address: '', deliveryMode: i % 2 ? 'delivery' : 'pickup', deliverySlot: 'morning', quote: q, total: q.total, deposit: q.deposit, payment: { method: ['cash', 'cib', 'edahabia', 'baridimob'][i % 4], status: 'paid', depositStatus: late ? 'partial' : 'released' }, guarantor: null, contract: { signedName: cl.name, at: start, version: 'v2.1' }, handoverOtp: rnd(4), returnOtp: rnd(4), status: 'closed', driver: i % 2 ? 'd' + (1 + i % 3) : null, timeline: [{ at: addDays(start, -1) + 'T10:00:00.000Z', status: 'pending', note: 'إنشاء الحجز' }, { at: start + 'T09:00:00.000Z', status: 'active', note: 'التسليم' }, { at: addDays(end, late) + 'T17:00:00.000Z', status: 'returned', note: 'الإرجاع' }], createdAt: addDays(start, -1) + 'T10:00:00.000Z', flags: [], campaignId: null };
-      const lf = late * eq.dailyPrice * 1.5;
-      b.returnInfo = { at: addDays(end, late) + 'T17:00:00.000Z', date: addDays(end, late), lateDays: late, lateFee: lf, damageFee: 0, condition: late ? 4 : 5, withheld: Math.min(lf, b.deposit), refunded: b.deposit - Math.min(lf, b.deposit), extraDue: 0 };
-      if (i % 3 !== 2) { const r = { id: 'r_' + i, bookingId: b.id, equipmentId: eq.id, userId: cl.id, userName: cl.name.split(' ')[0], stars: [5, 5, 4, 5, 4, 3][k % 6], text: reviewsTxt[k % 6], at: addDays(end, 1) + 'T12:00:00.000Z' }; k++; db.reviews.push(r); b.review = r.id; eq.rating = Math.round(((eq.rating * eq.reviewsCount) + r.stars) / (eq.reviewsCount + 1) * 10) / 10; eq.reviewsCount++; }
-      unit.rentals = (unit.rentals || 0) + 1;
-      db.bookings.push(b);
-    }
-    db.reviews.sort((a, b) => b.at.localeCompare(a.at));
-
-    // current bookings (live operations)
-    const live = (id, eqId, cl, s, e, status, mode, extra) => {
-      const eq = db.equipment.find(x => x.id === eqId);
-      const unit = db.units.find(u => u.equipmentId === eqId && !db.bookings.some(b => b.unitId === u.id && BUSY.includes(b.status)));
-      const days = diffDays(s, e) + 1;
-      const com = mode === 'delivery' ? cl.commune : 'batna';
-      const q = { days, rate: eq.dailyPrice, base: eq.dailyPrice * days, durationRate: 0, durationDiscount: days >= 3 ? Math.round(eq.dailyPrice * days * (days >= 7 ? .15 : .05)) : 0, promoDiscount: 0, deliveryMode: mode, deliveryFee: mode === 'delivery' ? deliveryFee(db, com).fee * 2 : 0, deposit: round50(eq.deposit * depositFactor(cl)), pointsEarned: 0 };
-      q.total = q.base - q.durationDiscount + q.deliveryFee; q.pointsEarned = Math.floor(q.total / 100);
-      const b = { id: id, code: 'EQ-' + rnd(6), userId: cl.id, equipmentId: eqId, unitId: unit.id, start: s, end: e, days, commune: com, address: mode === 'delivery' ? 'حي 500 مسكن، عمارة 12' : '', deliveryMode: mode, deliverySlot: 'morning', quote: q, total: q.total, deposit: q.deposit, payment: { method: 'cash', status: status === 'active' ? 'paid' : 'due_on_delivery', depositStatus: status === 'active' ? 'held' : 'pending' }, guarantor: eq.heavy ? { name: 'عبد القادر بن عمر', phone: '0662 11 22 33', nin: '' } : null, contract: { signedName: cl.name, at: addDays(s, -1), version: 'v2.1' }, handoverOtp: rnd(4), returnOtp: rnd(4), status, driver: null, timeline: [{ at: addDays(s, -2) + 'T10:00:00.000Z', status: 'pending', note: 'تم إنشاء الحجز وتوقيع العقد', by: cl.name }], createdAt: addDays(s, -2) + 'T10:00:00.000Z', flags: [], campaignId: null, ...extra };
-      if (status !== 'pending') b.timeline.push({ at: addDays(s, -1) + 'T11:00:00.000Z', status: 'confirmed', note: 'تأكيد', by: 'مدير EQUIPGO' });
-      if (status === 'active') { b.timeline.push({ at: s + 'T09:30:00.000Z', status: 'active', note: 'تم التسليم بعد التحقق من الكود وقائمة الفحص', by: 'رياض بن علي' }); b.handover = { at: s + 'T09:30:00.000Z', checklist: { serial: 1, accessories: 1, working: 1, photos: 1, idChecked: 1 } }; unit.status = 'rented'; }
-      else unit.status = 'reserved';
-      db.bookings.push(b); return b;
-    };
-    const C = clients;
-    live('b_live1', 'e_sds1', C[0], addDays(t, -1), addDays(t, 2), 'active', 'delivery', { driver: 'd1' });
-    live('b_live2', 'e_loader1', C[3], addDays(t, -3), addDays(t, 4), 'active', 'delivery', { driver: 'd2' });
-    live('b_live3', 'e_gen1', C[9], addDays(t, -6), addDays(t, -2), 'active', 'delivery', { driver: 'd3', flags: ['gps_drift'] }); // overdue + drifting
-    live('b_live4', 'e_mixer1', C[5], addDays(t, -2), addDays(t, 3), 'active', 'delivery', { driver: 'd2' });
-    live('b_live5', 'e_weld1', C[1], t, addDays(t, 1), 'confirmed', 'delivery', { driver: 'd1' });
-    live('b_live6', 'e_hp1', C[2], t, addDays(t, 2), 'confirmed', 'delivery', {});
-    live('b_live7', 'e_scaf1', C[7], addDays(t, 1), addDays(t, 8), 'confirmed', 'delivery', {});
-    live('b_live8', 'e_jack1', C[4], addDays(t, 1), addDays(t, 2), 'pending', 'pickup', { flags: ['kyc_pending'] });
-    live('b_live9', 'e_plate1', C[8], addDays(t, 2), addDays(t, 4), 'pending', 'delivery', { flags: ['kyc_pending', 'low_trust'] });
-    live('b_live10', 'e_laser1', C[0], addDays(t, 5), addDays(t, 7), 'confirmed', 'pickup', {});
-    live('b_live11', 'e_mig1', C[3], addDays(t, -4), addDays(t, 1), 'active', 'delivery', { driver: 'd1' });
-    // place GPS of active heavy units near their commune
-    db.bookings.filter(b => b.status === 'active').forEach(b => { const u = db.units.find(x => x.id === b.unitId); const c = commune(b.commune); if (u && u.gps && c) { u.gps.lat = c.lat + .004; u.gps.lng = c.lng - .003; u.gps.engineHours = 6 + Math.round(Math.random() * 20); u.gps.battery = 60 + Math.round(Math.random() * 35); } });
-    const drift = db.units.find(u => u.id === db.bookings.find(b => b.id === 'b_live3').unitId);
-    if (drift && drift.gps) { drift.gps.lat = 35.74; drift.gps.lng = 5.42; } else if (drift) { drift.gps = { trackerId: 'TRK-' + rnd(5), lat: 35.74, lng: 5.42, battery: 41, lastSeen: now(), inFence: true, engineHours: 31 }; }
-
-    db.leads = [
-      { id: 'l1', brandId: 'br_volt', equipmentId: 'e_sds1', userId: C[3].id, name: C[3].name, phone: C[3].phone, commune: C[3].commune, at: addDays(t, -6) + 'T10:00:00.000Z', status: 'won', saleAmount: 64000, note: 'نحتاج 2 وحدات للورشة', consent: true },
-      { id: 'l2', brandId: 'br_volt', equipmentId: 'e_laser1', userId: C[1].id, name: C[1].name, phone: C[1].phone, commune: C[1].commune, at: addDays(t, -3) + 'T10:00:00.000Z', status: 'contacted', note: '', consent: true },
-      { id: 'l3', brandId: 'br_forge', equipmentId: 'e_weld1', userId: C[8].id, name: C[8].name, phone: C[8].phone, commune: C[8].commune, at: addDays(t, -2) + 'T10:00:00.000Z', status: 'new', note: 'أريد الدفع بالتقسيط', consent: true },
-      { id: 'l4', brandId: 'br_volt', equipmentId: 'e_drill1', userId: C[2].id, name: C[2].name, phone: C[2].phone, commune: C[2].commune, at: addDays(t, -1) + 'T10:00:00.000Z', status: 'new', note: '', consent: true },
-      { id: 'l5', brandId: 'br_clef', equipmentId: 'e_keys1', userId: C[5].id, name: C[5].name, phone: C[5].phone, commune: C[5].commune, at: addDays(t, -9) + 'T10:00:00.000Z', status: 'won', saleAmount: 12500, note: '', consent: true }
-    ];
-    db.incidents = [{ id: 'i1', at: addDays(t, -1) + 'T15:00:00.000Z', type: 'overdue', unitId: drift ? drift.id : null, bookingId: 'b_live3', status: 'open', note: 'تأخر في الإرجاع — المولد لم يُرجع' }];
-    notify(db, 'admin', '⚠️ حجز متأخر', 'المولد الكهربائي (' + C[9].name + ') متأخر عن موعد الإرجاع', 'alert');
-    notify(db, 'admin', 'طلب توثيق هوية', 'نبيل رحماني أرسل وثائقه', 'kyc');
-    notify(db, C[0].id, 'مرحباً يوسف 👋', 'لديك 640 نقطة ولاء = خصم حتى 20% على حجزك القادم.', 'promo');
-    notify(db, C[0].id, 'عرض VoltPro', 'جرّب المثقاب SDS-Plus بـ -20% بالكود VOLT20', 'promo');
-    audit(db, null, 'seed', 'Initial demo data — Batna pilot');
+    return { up, del, next };
+  }
+  const NEWEST_FIRST = ['notifications', 'audit', 'incidents', 'broadcasts', 'leads', 'contacts', 'reviews'];
+  function fromRows(rows) {
+    const db = { version: 2 };
+    COLLECTIONS.forEach(c => {
+      const list = (rows[c] || []).slice();
+      if (NEWEST_FIRST.includes(c)) list.sort((x, y) => String(y.at || '').localeCompare(String(x.at || '')));
+      else if (c === 'units') list.sort((x, y) => String(x.serial).localeCompare(String(y.serial)));
+      else list.sort((x, y) => String(x.createdAt || x.since || '').localeCompare(String(y.createdAt || y.since || '')));
+      db[c] = list;
+    });
+    const meta = {}; (rows.meta || []).forEach(r => { meta[r.id] = r; });
+    const strip = o => { if (!o) return o; const { id, ...rest } = o; return rest; };
+    db.settings = strip(meta.settings) || seed(() => '').settings;
+    db.content = strip(meta.content) || JSON.parse(JSON.stringify(DEFAULT_CONTENT));
     return db;
   }
 
   return {
-    today, addDays, diffDays, isDate, uid, WILAYAS, COMMUNES, GEOFENCE, BUSY, inPolygon, haversine, commune, deliveryFee, tierOf, depositFactor,
-    freeUnits, availabilityCalendar, quote, view, run, seed, createUser, publicUser, kpis, brandStats, actions: Object.keys(A)
+    today, COLLECTIONS, toIndex, diff, fromRows, addDays, diffDays, isDate, uid, WILAYAS, COMMUNES, GEOFENCE, BUSY, inPolygon, haversine, commune, deliveryFee, tierOf, depositFactor,
+    freeUnits, availabilityCalendar, quote, view, run, seed, createUser, gpsUpdate, DEFAULT_CONTENT, publicUser, kpis, brandStats, actions: Object.keys(A)
   };
 });
