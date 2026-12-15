@@ -1579,7 +1579,7 @@ body.demo [data-act=print]{display:none!important}
   // ---------- layout ----------
   function demoBar() {
     if (!V().settings.demoBar) return '';
-    const modeTxt = { server: 'متصل بالخادم وقاعدة البيانات', hosted: 'متصل بقاعدة البيانات', local: 'معاينة محلية' }[API.mode];
+    const modeTxt = { server: 'متصل بالخادم وقاعدة البيانات', hosted: 'متصل بقاعدة البيانات', local: 'نسخة العرض — البيانات محفوظة في متصفحك' }[API.mode];
     return `<div class="demobar noprint"><div class="wrap"><b>● ${modeTxt}</b><span>حسابات العرض:</span>
       ${Object.entries(DEMO).map(([k, d]) => `<button class="chip-btn" data-act="quick" data-u="${k}">${d[2]}</button>`).join('')}
       ${API.mode === 'local' ? '<button class="chip-btn" data-act="resetDemo" style="margin-inline-start:auto">إعادة تعيين المعاينة</button>' : ''}</div></div>`;
