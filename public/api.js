@@ -126,16 +126,17 @@
 
     // ---------- media (product photos, partner logos) ----------
     canUpload() { return API.mode === 'server' || API.mode === 'local' || !!API.assets; },
-    async upload(file) {
+    canUploadPrivate() { return API.mode === 'server' || API.mode === 'local' || !!API.assets; },
+    async upload(file, isPrivate) {
       const blob = await API.resize(file, 1400);
-      if (API.mode === 'server') return (await API.http('/api/media', blob, 'POST', blob.type)).id;
+      if (API.mode === 'server') return (await API.http('/api/media' + (isPrivate ? '?private=1' : ''), blob, 'POST', blob.type)).id;
       if (API.mode === 'hosted') { if (!API.assets) throw new Error('رفع الصور متاح لمالك المنصة ومحرّريها فقط'); const a = await API.assets.upload(blob); return a.id; }
       const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
       const map = JSON.parse(ls.get(LOCAL_MEDIA) || '{}'); const id = 'm_' + Date.now().toString(36); map[id] = url; ls.set(LOCAL_MEDIA, JSON.stringify(map)); return id;
     },
     mediaUrl(id) {
       if (!id) return '';
-      if (API.mode === 'server') return '/media/' + encodeURIComponent(id);
+      if (API.mode === 'server') return '/media/' + encodeURIComponent(id) + (String(id).startsWith('p_') && API.token ? '?t=' + encodeURIComponent(API.token) : '');
       if (API.mode === 'hosted') return '/_blob/' + encodeURIComponent(id);
       return (JSON.parse(ls.get(LOCAL_MEDIA) || '{}'))[id] || '';
     },

@@ -65,6 +65,7 @@ let index = {};
 function commit() { const d = Core.diff(index, db); store.apply(d); index = d.next; }
 commit();
 const GPS_KEY = process.env.GPS_KEY || '';
+const pendingPrivate = new Map(); // private uploads not yet attached to a KYC file
 setInterval(() => { try { store.sql.exec(`VACUUM INTO '${path.join(DATA_DIR, 'backup-' + new Date().toISOString().slice(0, 10) + '.sqlite').replace(/'/g, "''")}'`); } catch { } }, 24 * 60 * 60 * 1000);
 
 // ---------- rate limiting ----------
@@ -106,7 +107,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 function serveMedia(req, res, id) {
   const m = /^[a-z0-9_]{6,40}$/.test(id) ? store.media.get(id) : null;
   if (!m) { res.writeHead(404, SEC_HEADERS); return res.end(); }
-  res.writeHead(200, { 'Content-Type': m.mime, 'Cache-Control': 'public, max-age=31536000, immutable', ...SEC_HEADERS });
+  res.writeHead(200, { 'Content-Type': m.mime, 'Cache-Control': id.startsWith('p_') ? 'private, no-store' : 'public, max-age=31536000, immutable', ...SEC_HEADERS });
   res.end(Buffer.from(m.bytes));
 }
 function readRaw(req, max) {
@@ -128,7 +129,18 @@ function serveStatic(req, res) {
 // ---------- routes ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname.startsWith('/media/')) return serveMedia(req, res, url.pathname.slice(7));
+  if (url.pathname.startsWith('/media/')) {
+    const id = url.pathname.slice(7);
+    if (id.startsWith('p_')) { // private documents (identity papers): admin or owner only
+      const p = verifyToken(url.searchParams.get('t') || '');
+      const u = p && db.users.find(x => x.id === p.uid);
+      const owner = u && u.kyc && u.kyc.docs && Object.values(u.kyc.docs).includes(id);
+      const pending = u && pendingPrivate.get(id) === u.id;
+      if (!u || !(u.role === 'admin' || owner || pending)) { res.writeHead(403, SEC_HEADERS); return res.end(); }
+      res.setHeader('Cache-Control', 'private, no-store');
+    }
+    return serveMedia(req, res, id);
+  }
   if (!url.pathname.startsWith('/api/')) return serveStatic(req, res);
   const who = ip(req);
   if (limited('api:' + who, 600, 60000)) return send(res, 429, { error: 'طلبات كثيرة، حاول بعد دقيقة' }, req);
@@ -138,12 +150,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' }, req);
     if (url.pathname === '/api/media') {
       const me = currentUser(req);
-      if (!me || me.role !== 'admin') return send(res, 403, { error: 'رفع الصور متاح للإدارة فقط' }, req);
+      const isPrivate = url.searchParams.get('private') === '1';
+      if (!me || (me.role !== 'admin' && !isPrivate)) return send(res, 403, { error: 'رفع الصور متاح للإدارة فقط' }, req);
+      if (isPrivate && limited('upl:' + me.id, 30, 60 * 60000)) return send(res, 429, { error: 'محاولات رفع كثيرة' }, req);
       const mime = String(req.headers['content-type'] || '').split(';')[0];
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return send(res, 400, { error: 'صيغة غير مدعومة (JPEG / PNG / WebP)' }, req);
       const bytes = await readRaw(req, 4 * 1024 * 1024);
-      const id = 'm_' + crypto.randomBytes(9).toString('hex');
+      const id = (isPrivate ? 'p_' : 'm_') + crypto.randomBytes(9).toString('hex');
       store.media.put(id, mime, bytes, me.id);
+      if (isPrivate) pendingPrivate.set(id, me.id);
       return send(res, 200, { id, url: '/media/' + id }, req);
     }
     if (url.pathname === '/api/gps') {

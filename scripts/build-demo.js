@@ -8,6 +8,7 @@ let html = R('public/index.html')
   .replace('<link rel="stylesheet" href="/styles.css">', () => '<style>\n' + R('public/styles.css') + '\n</style>')
   .replace('<script src="/shared/core.js"></script>', () => '<script>window.EQUIPGO_DEMO=true;' + (PAGES ? '' : 'window.EQUIPGO_HOSTED=true;') + '</script>\n<script>\n' + safe(R('shared/core.js')) + '\n</script>')
   .replace('<script src="/icons.js"></script>', () => '<script>\n' + safe(R('public/icons.js')) + '\n</script>')
+  .replace('<script src="/i18n.js"></script>', () => '<script>\n' + safe(R('public/i18n.js')) + '\n</script>')
   .replace('<script src="/api.js"></script>', () => '<script>\n' + safe(R('public/api.js')) + '\n</script>')
   .replace('<script src="/app.js"></script>', () => '<script>\n' + safe(R('public/app.js')) + '\n</script>');
 fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });

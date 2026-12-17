@@ -332,12 +332,19 @@
     return true;
   });
 
+  const mediaId = v => typeof v === 'string' && /^[A-Za-z0-9_.:-]{3,120}$/.test(v) ? v : null;
+  const mediaList = (v, max) => Array.isArray(v) ? v.map(mediaId).filter(Boolean).slice(0, max) : [];
   def('submitKyc', ['client'], (db, me, a) => {
     const nin = str(a.nin, 18, 'رقم التعريف الوطني', true);
     if (!/^\d{18}$/.test(nin)) fail('رقم التعريف الوطني يتكون من 18 رقماً');
-    me.kyc = { status: 'submitted', nin, idDoc: !!a.idDoc, selfie: !!a.selfie, proofAddress: !!a.proofAddress, rc: str(a.rc, 30, 'السجل التجاري'), at: now() };
+    const docs = { idFront: mediaId(a.idFront), idBack: mediaId(a.idBack), selfie: mediaId(a.selfie), proofAddress: mediaId(a.proofAddress), rcDoc: mediaId(a.rcDoc) };
+    if (!docs.idFront || !docs.idBack) fail('أرفق صورة بطاقة التعريف (الوجهين)');
+    if (!docs.selfie) fail('أرفق صورة شخصية');
+    if (!docs.proofAddress) fail('أرفق شهادة الإقامة أو فاتورة');
+    if (me.accountType === 'company' && !docs.rcDoc) fail('أرفق نسخة السجل التجاري');
+    me.kyc = { status: 'submitted', nin, docs, idDoc: true, selfie: true, proofAddress: true, rc: str(a.rc, 30, 'السجل التجاري'), at: now() };
     notify(db, 'admin', 'طلب توثيق هوية', me.name + ' أرسل وثائقه', 'kyc');
-    audit(db, me, 'kyc_submit', '');
+    audit(db, me, 'kyc_submit', Object.values(docs).filter(Boolean).length + ' docs');
     return true;
   });
 
@@ -405,11 +412,13 @@
     const b = getB(db, a.id); if (!['out_for_delivery', 'ready'].includes(b.status)) fail('الحجز ليس في مرحلة التسليم');
     if (String(a.otp) !== b.handoverOtp) fail('كود الاستلام غير صحيح — لا تسلّم المعدة');
     const checklist = a.checklist || {};
-    const needed = ['serial', 'accessories', 'working', 'photos', 'idChecked'];
+    const needed = ['serial', 'accessories', 'working', 'idChecked'];
+    const photos = mediaList(a.photos, 8);
+    if (photos.length < 2) fail('التقط صورتين على الأقل للمعدة عند التسليم');
     const missing = needed.filter(k => !checklist[k]);
     if (missing.length) fail('أكمل قائمة الفحص قبل التسليم');
     if (b.deposit && !a.depositCollected) fail('يجب تحصيل مبلغ الضمان قبل التسليم');
-    b.status = 'active'; b.handover = { at: now(), checklist, by: me.name, notes: str(a.notes, 300, 'ملاحظات') };
+    b.status = 'active'; b.handover = { at: now(), checklist: { ...checklist, photos: photos.length }, photos, by: me.name, notes: str(a.notes, 300, 'ملاحظات') };
     b.payment.depositStatus = 'held';
     if (b.payment.method === 'cash') b.payment.status = 'paid';
     tl(b, 'active', 'تم التسليم بعد التحقق من الكود وقائمة الفحص', me.name);
@@ -425,9 +434,11 @@
     const lateFee = Math.round(lateDays * eq.dailyPrice * db.settings.lateMultiplier);
     const damageFee = num(a.damageFee || 0, 0, 10000000, 'رسوم الضرر');
     const condition = num(a.condition || 5, 1, 5, 'الحالة');
+    const photos = mediaList(a.photos, 8);
+    if (damageFee > 0 && !photos.length) fail('أرفق صوراً للضرر قبل احتساب رسومه');
     const withheld = Math.min(b.deposit, lateFee + damageFee);
     b.status = 'returned';
-    b.returnInfo = { at: now(), date: retDate, lateDays, lateFee, damageFee, condition, notes: str(a.notes, 300, 'ملاحظات'), withheld, refunded: b.deposit - withheld, extraDue: Math.max(0, lateFee + damageFee - b.deposit), by: me.name };
+    b.returnInfo = { at: now(), photos, date: retDate, lateDays, lateFee, damageFee, condition, notes: str(a.notes, 300, 'ملاحظات'), withheld, refunded: b.deposit - withheld, extraDue: Math.max(0, lateFee + damageFee - b.deposit), by: me.name };
     b.payment.depositStatus = withheld ? (withheld === b.deposit ? 'withheld' : 'partial') : 'released';
     tl(b, 'returned', 'تم الإرجاع' + (lateDays ? ' بتأخر ' + lateDays + ' يوم' : ' في الوقت') + (damageFee ? ' مع ضرر' : ''), me.name);
     const u = db.units.find(x => x.id === b.unitId);
@@ -623,7 +634,7 @@
   });
 
   def('saveContent', ['admin'], (db, me, a) => {
-    const c = db.content || (db.content = {});
+    const c = a.lang === 'fr' ? (db.contentFr || (db.contentFr = JSON.parse(JSON.stringify(DEFAULT_CONTENT_FR)))) : (db.content || (db.content = {}));
     const textKeys = ['heroBadge', 'heroTitle', 'heroSub', 'shieldTitle', 'shieldSub', 'b2bTitle', 'b2bSub', 'companyTitle', 'companySub', 'about', 'address', 'phone', 'email', 'agency'];
     textKeys.forEach(k => { if (a[k] != null) c[k] = str(a[k], 600, k); });
     const listKeys = { steps: ['t', 'd'], shield: ['i', 't', 'd'], b2bModels: ['i', 't', 'd', 'p'] };
@@ -632,7 +643,7 @@
     });
     if (Array.isArray(a.b2bBenefits)) c.b2bBenefits = a.b2bBenefits.slice(0, 12).map(x => str(x, 300, 'b2b')).filter(Boolean);
     if (Array.isArray(a.contract)) c.contract = a.contract.slice(0, 15).map(x => str(x, 400, 'contract')).filter(Boolean);
-    audit(db, me, 'content', Object.keys(a).filter(k => k[0] !== '_').join(','));
+    audit(db, me, 'content' + (a.lang === 'fr' ? '_fr' : ''), Object.keys(a).filter(k => k[0] !== '_' && k !== 'lang').join(','));
     return true;
   });
   def('saveDriver', ['admin'], (db, me, a) => {
@@ -732,7 +743,7 @@
   function view(db, me) {
     const t = today();
     const pub = {
-      today: t, content: db.content || DEFAULT_CONTENT, settings: { demoBar: db.settings.demoBar !== false, deliveryBase: db.settings.deliveryBase, deliveryPerKm: db.settings.deliveryPerKm, lateMultiplier: db.settings.lateMultiplier, activeWilayas: db.settings.activeWilayas, pipelineWilayas: db.settings.pipelineWilayas, autoConfirm: db.settings.autoConfirm },
+      today: t, content: db.content || DEFAULT_CONTENT, contentFr: db.contentFr || DEFAULT_CONTENT_FR, settings: { demoBar: db.settings.demoBar !== false, deliveryBase: db.settings.deliveryBase, deliveryPerKm: db.settings.deliveryPerKm, lateMultiplier: db.settings.lateMultiplier, activeWilayas: db.settings.activeWilayas, pipelineWilayas: db.settings.pipelineWilayas, autoConfirm: db.settings.autoConfirm },
       wilayas: WILAYAS, communes: COMMUNES, geofence: GEOFENCE, categories: db.categories,
       brands: db.brands.filter(b => b.tier !== 'prospect').map(b => ({ id: b.id, name: b.name, tagline: b.tagline, color: b.color, tier: b.tier, logo: b.logo || null, description: b.description || '' })),
       equipment: db.equipment, units: db.units.map(u => ({ id: u.id, equipmentId: u.equipmentId, status: u.status, gps: !!u.gps })),
@@ -812,12 +823,50 @@
     contract: ['يدفع الزبون ضماناً يُسترجع عند إرجاع المعدة سليمة وفي الوقت.', 'كل يوم تأخير يُحتسب بغرامة محددة من السعر اليومي وتُخصم من الضمان.', 'يلتزم الزبون باستعمال المعدة داخل الولاية؛ المعدات الثقيلة مجهزة بجهاز تتبع GPS.', 'أي ضرر ناتج عن سوء الاستعمال يتحمله الزبون حسب تقرير الفحص عند الإرجاع.', 'يُسلّم الزبون كود الاستلام للسائق شخصياً، ويُعدّ ذلك توقيعاً على محضر التسليم.', 'في حال عدم الإرجاع، يحق لـ EQUIPGO اتخاذ الإجراءات القانونية وإدراج الزبون في القائمة السوداء.']
   };
 
+  const DEFAULT_CONTENT_FR = {
+    heroBadge: 'Lancement officiel dans la wilaya de Batna',
+    heroTitle: "N'achetez plus le matériel… louez-le à la journée.",
+    heroSub: "Outillage électrique et matériel professionnel des marques Crown, Total et DeWalt/Stanley (Soficlef) pour les artisans, entrepreneurs, entreprises et particuliers. Livraison dans votre commune, caution transparente et contrat électronique en deux minutes.",
+    steps: [
+      { t: 'Choisissez votre matériel', d: 'Prix journalier, disponibilité réelle par date et avis des clients après chaque location.' },
+      { t: 'Indiquez votre commune et vos dates', d: "Livraison dans votre commune ou retrait en agence, avec calcul immédiat du coût." },
+      { t: 'Signez le contrat en ligne', d: "Vérification d'identité une seule fois, paiement en espèces, CIB, Edahabia ou BaridiMob." },
+      { t: 'Recevez avec le code, puis restituez', d: 'Remise avec un code secret et une liste de contrôle, caution restituée après un retour en bon état.' }
+    ],
+    shieldTitle: '8 niveaux de protection pour garantir le retour de chaque équipement',
+    shieldSub: 'Un système de gestion des risques qui sécurise la location pour nous, et pour les fabricants et distributeurs qui nous confient leurs produits.',
+    shield: [
+      { i: 'id', t: "Vérification d'identité (KYC)", d: "Carte d'identité biométrique, photo, justificatif de domicile et registre du commerce pour les entreprises." },
+      { i: 'money', t: 'Caution intelligente', d: 'Le montant de la caution s’adapte au score de confiance du client : de -50 % à ×2.' },
+      { i: 'pen', t: 'Contrat électronique', d: 'Contrat de location signé en ligne, avec des conditions claires et une pénalité de retard définie.' },
+      { i: 'users', t: 'Garant pour le matériel lourd', d: 'Le matériel de grande valeur exige un garant et une identité vérifiée.' },
+      { i: 'gps', t: 'Suivi GPS et géorepérage', d: 'Alerte immédiate si un équipement quitte la wilaya, avec compteur d’heures de fonctionnement.' },
+      { i: 'lock', t: 'Remise avec code OTP', d: 'Aucun équipement n’est remis sans le code secret et une liste de contrôle photographiée.' },
+      { i: 'star', t: 'Notation des clients', d: 'Chaque retour à temps augmente le score ; un retard le diminue et limite les réservations.' },
+      { i: 'scale', t: 'Escalade automatique', d: 'SMS de rappel → appel → garant → mise en demeure → action en justice + liste noire.' }
+    ],
+    b2bTitle: 'Un nouveau canal de distribution et de marketing pour les fabricants et distributeurs de matériel en Algérie',
+    b2bSub: "L'artisan algérien essaie avant d'acheter. Nous mettons vos produits entre ses mains, mesurons la demande réelle et transformons les intéressés en acheteurs pour vous.",
+    b2bModels: [
+      { i: 'box', t: 'Dépôt-vente et partage des revenus', d: 'Le partenaire fournit le matériel, nous le louons et partageons les revenus. Le produit est utilisé et vu chaque jour sur les chantiers.', p: 'Part de 25 % à 35 %' },
+      { i: 'star', t: 'Visibilité sponsorisée', d: 'Produits en tête des recherches, sur la page d’accueil et dans les notifications aux artisans ciblés.', p: 'Abonnement mensuel ou par campagne' },
+      { i: 'repeat', t: "Essayer avant d'acheter", d: 'Chaque client satisfait est transmis au partenaire comme prospect qualifié, avec son accord.', p: 'Commission sur chaque vente' },
+      { i: 'chart', t: 'Données du marché', d: 'Ce que demandent les artisans, dans quelle commune et à quelle saison : des données réelles pour vos décisions de distribution.', p: 'Rapport mensuel par partenaire' }
+    ],
+    b2bBenefits: ['Portail partenaire dédié : locations, revenus, vues, clics et prospects en temps réel', "Protection complète des produits : vérification d'identité, caution, contrat, GPS sur le matériel lourd", 'Maintenance régulière et historique de chaque unité par numéro de série', 'Avis réels des artisans après chaque location', 'Codes promo et campagnes dédiés à chaque marque', 'Expansion nationale : Batna → wilayas voisines → 58 wilayas'],
+    companyTitle: 'Compte entreprise avec caution réduite',
+    companySub: 'Caution réduite de 25 %, priorité de réservation, facturation mensuelle et rapports de consommation par chantier. Inscrivez votre entreprise avec son registre du commerce.',
+    about: "Plateforme algérienne de location d'outillage électrique et de matériel pour les artisans, les entreprises et les particuliers. De Batna vers les 58 wilayas.",
+    address: 'Batna, Algérie', phone: '', email: 'contact@equipgo.dz', agency: 'Agence EQUIPGO — Batna',
+    contract: ['Le client verse une caution restituée lorsque le matériel est rendu en bon état et à temps.', 'Chaque jour de retard entraîne une pénalité calculée sur le prix journalier et déduite de la caution.', "Le client s'engage à utiliser le matériel dans la wilaya ; le matériel lourd est équipé d'une balise GPS.", "Tout dommage dû à une mauvaise utilisation est à la charge du client selon le rapport d'inspection au retour.", 'Le client remet personnellement le code de retrait au chauffeur, ce qui vaut signature du procès-verbal de remise.', "En cas de non-restitution, EQUIPGO peut engager des poursuites judiciaires et inscrire le client sur la liste noire."]
+  };
+
   function seed(hashFn) {
     const t = today();
     const db = {
       version: 2, users: [], categories: [], brands: [], equipment: [], units: [], bookings: [], reviews: [], promos: [],
       campaigns: [], leads: [], notifications: [], audit: [], incidents: [], broadcasts: [], drivers: [], contacts: [],
-      content: JSON.parse(JSON.stringify(DEFAULT_CONTENT)),
+      content: JSON.parse(JSON.stringify(DEFAULT_CONTENT)), contentFr: JSON.parse(JSON.stringify(DEFAULT_CONTENT_FR)),
       settings: { deliveryBase: 300, deliveryPerKm: 12, lateMultiplier: 1.5, autoConfirm: true, demoBar: true, activeWilayas: ['05'], pipelineWilayas: ['07', '40', '04', '19', '25'], depot: 'batna' }
     };
     db.categories = [
@@ -899,7 +948,7 @@
   function toIndex(db) {
     const idx = {};
     COLLECTIONS.forEach(c => { idx[c] = {}; (db[c] || []).forEach(r => { idx[c][keyOf(c, r)] = JSON.stringify(r); }); });
-    idx.meta = { settings: JSON.stringify(db.settings), content: JSON.stringify(db.content || {}) };
+    idx.meta = { settings: JSON.stringify(db.settings), content: JSON.stringify(db.content || {}), content_fr: JSON.stringify(db.contentFr || DEFAULT_CONTENT_FR) };
     return idx;
   }
   function diff(prev, db) {
@@ -925,6 +974,7 @@
     const strip = o => { if (!o) return o; const { id, ...rest } = o; return rest; };
     db.settings = strip(meta.settings) || seed(() => '').settings;
     db.content = strip(meta.content) || JSON.parse(JSON.stringify(DEFAULT_CONTENT));
+    db.contentFr = strip(meta.content_fr) || JSON.parse(JSON.stringify(DEFAULT_CONTENT_FR));
     return db;
   }
 

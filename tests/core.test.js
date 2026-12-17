@@ -26,7 +26,8 @@ ok('full lifecycle: confirm → dispatch → handover(OTP) → late return lower
   const drv = C.run(db, admin, 'saveDriver', { name: 'Driver', phone: '0661000000' });
   C.run(db, admin, 'assignDriver', { id: b.id, driverId: drv }); C.run(db, admin, 'dispatch', { id: b.id });
   assert.throws(() => C.run(db, admin, 'handover', { id: b.id, otp: '0000x', checklist: {} }), /كود/);
-  C.run(db, admin, 'handover', { id: b.id, otp: b.handoverOtp, checklist: { serial: 1, accessories: 1, working: 1, photos: 1, idChecked: 1 }, depositCollected: true });
+  assert.throws(() => C.run(db, admin, 'handover', { id: b.id, otp: b.handoverOtp, checklist: { serial: 1, accessories: 1, working: 1, idChecked: 1 }, depositCollected: true }), /صورتين/);
+  C.run(db, admin, 'handover', { id: b.id, otp: b.handoverOtp, checklist: { serial: 1, accessories: 1, working: 1, idChecked: 1 }, photos: ['m_a1', 'm_a2'], depositCollected: true });
   const before = client.trustScore;
   const info = C.run(db, admin, 'processReturn', { id: b.id, date: C.addDays(t, 2), condition: 5 });
   assert.equal(info.lateDays, 2); assert(info.lateFee > 0); assert(client.trustScore < before);

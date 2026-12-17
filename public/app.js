@@ -2,9 +2,31 @@
 (function () {
   'use strict';
   const C = window.EquipCore, API = window.API;
-  const S = { view: null, after: [], lastPath: null, bk: null, gpsTimer: null, adminFilter: 'all', acctTab: 'bookings', mktTab: 'campaigns' };
+  const S = { ph: {}, view: null, after: [], lastPath: null, bk: null, gpsTimer: null, adminFilter: 'all', acctTab: 'bookings', mktTab: 'campaigns' };
   const app = document.getElementById('app');
-  const V = () => S.view;
+  try { S.lang = localStorage.getItem('equipgo_lang') === 'fr' ? 'fr' : 'ar'; } catch (e) { S.lang = 'ar'; }
+  let _lsrc = null, _lv = null;
+  function localize(v) {
+    if (S.lang !== 'fr' || !v) return v;
+    if (_lsrc === v) return _lv;
+    const L = window.I18N, isAr = t => /[\u0600-\u06FF]/.test(t || '');
+    const fb = b => ({ ...b, ...(L.BRAND[b.id] || {}) });
+    const lv = { ...v, content: v.contentFr || v.content,
+      categories: v.categories.map(c => ({ ...c, name: c.fr || c.name })),
+      communes: v.communes.map(c => ({ ...c, ar: c.fr })),
+      equipment: v.equipment.map(e => ({ ...e, name: e.nameFr || e.name, description: isAr(e.description) && L.DESC[e.categoryId] ? L.DESC[e.categoryId] : e.description, accessories: L.t(e.accessories) })),
+      brands: v.brands.map(fb) };
+    if (v.brand) lv.brand = fb(v.brand);
+    if (v.admin) {
+      const catFr = Object.fromEntries(v.categories.map(c => [c.id, c.fr || c.name]));
+      const k = v.admin.kpis;
+      lv.admin = { ...v.admin, brands: v.admin.brands.map(fb), kpis: { ...k, byCat: k.byCat.map(x => ({ ...x, name: catFr[x.id] || x.name })), byCommune: k.byCommune.map(x => ({ ...x, name: (C.commune(x.id) || {}).fr || x.name })) } };
+    }
+    _lsrc = v; _lv = lv; return lv;
+  }
+  const V = () => localize(S.view);
+  const RAW = () => S.view;
+  const TR = h => S.lang === 'fr' ? I18N.tr(h) : h;
 
   // ---------- utils ----------
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,7 +38,7 @@
   const catById = id => V().categories.find(c => c.id === id) || { name: '—', color: '#64748B', icon: '🔧' };
   const allBrands = () => (V().admin ? V().admin.brands : V().brands);
   const brandById = id => allBrands().find(b => b.id === id);
-  const comAr = id => (C.commune(id) || { ar: id || '—' }).ar;
+  const comAr = id => { const c = C.commune(id); return c ? (S.lang === 'fr' ? c.fr : c.ar) : (id || '—'); };
   const starsH = r => '<span class="stars">' + '★'.repeat(Math.round(r || 0)) + '<span style="color:#E2E8F0">' + '★'.repeat(5 - Math.round(r || 0)) + '</span></span>';
   const role = () => V().me && V().me.role;
   const today = () => V().today;
@@ -50,13 +72,13 @@
   const CT = () => V().content || {};
   function toast(msg, type) {
     document.querySelectorAll('.toast').forEach(t => t.remove());
-    const t = document.createElement('div'); t.className = 'toast ' + (type || ''); t.textContent = msg; document.body.appendChild(t);
+    const t = document.createElement('div'); t.className = 'toast ' + (type || ''); t.textContent = S.lang === 'fr' ? I18N.t(msg) : msg; document.body.appendChild(t);
     setTimeout(() => t.remove(), type === 'err' ? 4500 : 3000);
   }
   function modal(html, wide) {
     closeModal();
     const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'mbg';
-    bg.innerHTML = DEEMOJI(`<div class="modal ${wide ? 'wide' : ''}"><button class="x" data-act="closeModal">×</button>${html}</div>`);
+    bg.innerHTML = TR(DEEMOJI(`<div class="modal ${wide ? 'wide' : ''}"><button class="x" data-act="closeModal">×</button>${html}</div>`));
     bg.addEventListener('mousedown', e => { if (e.target === bg) closeModal(); });
     document.body.appendChild(bg);
   }
@@ -125,6 +147,7 @@
       ${v.me ? `<button class="bell" data-act="notifs" title="الإشعارات">🔔${unread ? `<b>${unread}</b>` : ''}</button>
         <div class="row" style="gap:8px"><div class="avatar">${esc(v.me.name.trim()[0])}</div><button class="btn sm" data-act="logout">خروج</button></div>`
         : `<button class="btn" data-act="login">دخول</button><button class="btn pri" data-act="register">إنشاء حساب</button>`}
+      <button class="btn sm langbtn" data-act="lang" title="Langue / اللغة">${S.lang === 'fr' ? 'العربية' : 'Français'}</button>
       <button class="bell burger" data-act="burger">☰</button>
     </div></header>`;
   }
@@ -328,7 +351,7 @@
         const r = await API.call('quote', { ...S.bk, promo: S.bk.promo });
         S.bk.quote = r.result; S.bk.err = null;
       } catch (e) { S.bk.quote = null; S.bk.err = e.message; }
-      if (box) box.innerHTML = quoteHtml(S.bk);
+      if (box) box.innerHTML = TR(DEEMOJI(quoteHtml(S.bk)));
     }, 120);
   }
   function quoteHtml(bk) {
@@ -421,7 +444,8 @@
         <p class="muted small">التوثيق يخفّض مبلغ الضمان، يرفع تقييمك +10، ويفتح لك المعدات الثقيلة. بياناتك مشفّرة ولا تُشارك مع أي طرف.</p>
         ${k.status === 'verified' ? `<div class="small">رقم التعريف: <span class="num">${esc(String(k.nin || '').replace(/^(\d{4})\d+(\d{3})$/, '$1•••••••••••$2'))}</span></div>` : k.status === 'submitted' ? '<div class="small">وثائقك قيد المراجعة من طرف فريقنا (عادة أقل من ساعتين).</div>' : `
         <form data-form="kyc"><label class="f"><span>رقم التعريف الوطني (18 رقماً)</span><input class="in num" name="nin" required pattern="\\d{18}" maxlength="18" placeholder="1099XXXXXXXXXXXXXX"></label>
-        <div class="grid g3"><label class="f"><span>📄 بطاقة التعريف (الوجهين)</span><input class="in" type="file" name="idDoc" accept="image/*,.pdf"></label><label class="f"><span>🤳 صورة شخصية</span><input class="in" type="file" name="selfie" accept="image/*" capture="user"></label><label class="f"><span>🏠 شهادة الإقامة / فاتورة</span><input class="in" type="file" name="proofAddress" accept="image/*,.pdf"></label></div>
+        <div class="grid g3">${kycSlots(me).map(sl => `<div class="kycslot" id="kyc_${sl[0]}">${kycSlotFull(sl)}</div>`).join('')}</div>
+        <div class="tiny muted mb">${ic('lock', 13)} تُحفظ الوثائق في قاعدة البيانات ولا يطّلع عليها إلا فريق التوثيق.</div>
         ${me.accountType === 'company' ? '<label class="f"><span>رقم السجل التجاري</span><input class="in" name="rc"></label>' : ''}
         <button class="btn pri">إرسال للتوثيق</button></form>`}</div>`;
     }
@@ -429,6 +453,28 @@
     return `<div class="wrap" style="padding-top:24px"><div class="row between wrap-r mb"><div><h1 style="margin:0">مرحباً ${esc(me.name.split(' ')[0])} 👋</h1><div class="muted small">${me.accountType === 'company' ? '🏢 حساب مؤسسة' : '👤 حساب فردي'} • 📍 ${comAr(me.commune)}</div></div>
       <div class="row">${tierBadge(me.trustScore)}<span class="badge y">🎁 ${nf(me.points)} نقطة</span>${me.blacklisted ? '<span class="badge r">حساب موقوف</span>' : ''}</div></div>
       <div class="tabs">${tabs.map(([k, n]) => `<a data-act="acctTab" data-id="${k}" class="${tab === k ? 'on' : ''}">${n}</a>`).join('')}</div>${body}</div>`;
+  }
+  function kycSlots(me) {
+    const a = [['idFront', 'بطاقة التعريف — الوجه', 'environment'], ['idBack', 'بطاقة التعريف — الظهر', 'environment'], ['selfie', 'صورة شخصية', 'user'], ['proofAddress', 'شهادة الإقامة / فاتورة', '']];
+    if (me.accountType === 'company') a.push(['rcDoc', 'نسخة السجل التجاري', '']);
+    return a;
+  }
+  function kycSlotHtml(k, label) {
+    const id = (S.kycDocs || {})[k];
+    return `<div class="small b">${label}</div>${id ? `<img class="kycimg" src="${esc(mediaUrl(id))}" alt=""><div class="tiny" style="color:var(--green)">${ic('check', 13)} تم الرفع</div>` : `<div class="kycph">${ic('image', 28)}</div>`}`;
+  }
+  function kycSlotFull([k, label, cap]) {
+    return kycSlotHtml(k, label) + `<label class="btn sm mt">${ic('image')} اختيار صورة<input type="file" accept="image/jpeg,image/png,image/webp" ${cap ? 'capture="' + cap + '"' : ''} data-upload="kyc" data-field="${k}" hidden></label>`;
+  }
+  function photoStrip(ids, title) {
+    if (!ids || !ids.length) return '';
+    return `<div class="mt"><div class="tiny muted b">${title} (${ids.length})</div><div class="pstrip">${ids.map(id => `<a href="${esc(mediaUrl(id))}" target="_blank" rel="noopener"><img src="${esc(mediaUrl(id))}" alt=""></a>`).join('')}</div></div>`;
+  }
+  function photoPicker(kind, label, min) {
+    const list = S.ph[kind] || [];
+    return `<div class="sect" style="margin:8px 0"><div class="row between"><b class="small">${ic('image')} ${label}</b>${min ? `<span class="badge ${list.length >= min ? 'g' : 'y'}">${list.length}/${min}+</span>` : `<span class="badge">${list.length}</span>`}</div>
+      <div class="pstrip" id="ph_${kind}">${list.map(id => `<img src="${esc(mediaUrl(id))}" alt="">`).join('')}</div>
+      <label class="btn sm mt">${ic('plus')} التقاط / إضافة صور<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple data-upload="${kind}" hidden></label></div>`;
   }
   function notifList() {
     const ns = V().notifications || [];
@@ -538,6 +584,7 @@
 
   function bookingAdminModal(id) {
     const a = V().admin, b = a.bookings.find(x => x.id === id); if (!b) return;
+    if (S.phFor !== id) { S.ph = {}; S.phFor = id; }
     const e = eqById(b.equipmentId), u = userById(b.userId), unit = a.units.find(x => x.id === b.unitId) || {};
     const q = b.quote || {};
     let actions = '';
@@ -545,7 +592,8 @@
     if (b.status === 'confirmed') actions = `${b.deliveryMode === 'delivery' ? `<select class="in" id="drvSel" style="width:auto">${a.drivers.map(d => `<option value="${d.id}" ${b.driver === d.id ? 'selected' : ''}>${esc(d.name)} — ${esc(d.zone)}</option>`).join('')}</select><button class="btn" data-act="aAssign" data-id="${b.id}">إسناد</button>` : ''}<button class="btn dark" data-act="aDispatch" data-id="${b.id}">${b.deliveryMode === 'delivery' ? '🚚 إرسال للتوصيل' : '📦 جاهز للاستلام'}</button><button class="btn bad" data-act="aReject" data-id="${b.id}">إلغاء</button>`;
     if (['out_for_delivery', 'ready'].includes(b.status)) actions = `<form data-form="handover" data-id="${b.id}" class="sect" style="width:100%"><h4>🔐 محضر التسليم</h4>
       <div class="grid g2" style="gap:8px"><label class="f"><span>كود الاستلام من الزبون</span><input class="in num" name="otp" required maxlength="4" placeholder="••••" style="font-size:20px;letter-spacing:6px"></label><div class="small muted">الكود لدى الزبون فقط (للعرض التجريبي: <b class="num">${b.handoverOtp}</b>)</div></div>
-      ${[['serial', 'مطابقة الرقم التسلسلي ' + (unit.serial || '')], ['accessories', 'الملحقات كاملة: ' + (e.accessories || '—')], ['working', 'تجربة التشغيل أمام الزبون'], ['photos', 'التقاط 4 صور للمعدة'], ['idChecked', 'التحقق من بطاقة التعريف الأصلية']].map(([k, t]) => `<label class="check"><input type="checkbox" name="${k}"> ${esc(t)}</label>`).join('')}
+      ${[['serial', 'مطابقة الرقم التسلسلي ' + (unit.serial || '')], ['accessories', 'الملحقات كاملة: ' + (e.accessories || '—')], ['working', 'تجربة التشغيل أمام الزبون'], ['idChecked', 'التحقق من بطاقة التعريف الأصلية']].map(([k, t]) => `<label class="check"><input type="checkbox" name="${k}"> ${esc(t)}</label>`).join('')}
+      <div id="pp_handover">${photoPicker('handover', 'صور المعدة عند التسليم (دليل حالتها)', 2)}</div>
       <label class="check"><input type="checkbox" name="depositCollected"> تم تحصيل الضمان ${nf(b.deposit)} دج ${b.payment.method === 'cash' ? '+ مبلغ الكراء ' + nf(b.total) + ' دج' : ''}</label>
       <button class="btn ok">✔ تأكيد التسليم</button></form>`;
     if (b.status === 'active') {
@@ -553,6 +601,7 @@
       actions = `<form data-form="returnForm" data-id="${b.id}" class="sect" style="width:100%"><h4>📥 استرجاع المعدة وفحصها</h4>
         <div class="grid g3" style="gap:8px"><label class="f"><span>تاريخ الإرجاع</span><input class="in" type="date" name="date" value="${today()}"></label><label class="f"><span>الحالة (1-5)</span><select class="in" name="condition">${[5, 4, 3, 2, 1].map(n => `<option value="${n}">${'★'.repeat(n)} ${n}</option>`).join('')}</select></label><label class="f"><span>رسوم الضرر (دج)</span><input class="in" type="number" name="damageFee" value="0" min="0"></label></div>
         <label class="f"><span>ملاحظات الفحص</span><input class="in" name="notes"></label>
+        <div id="pp_return">${photoPicker('return', 'صور المعدة عند الإرجاع (إجبارية إذا وُجد ضرر)', 0)}</div>
         <div class="small">${late ? `<b style="color:var(--red)">تأخير ${late} يوم ⇒ غرامة ${money(late * e.dailyPrice * V().settings.lateMultiplier)}</b>` : '✔ في الوقت'} • الضمان المحجوز ${money(b.deposit)}</div>
         <button class="btn ok mt">✔ تأكيد الإرجاع وتسوية الضمان</button></form>${late ? `<button class="btn bad" data-act="aEscalate" data-id="${b.id}">⚠ تصعيد (المرحلة ${(b.escalation || 0) + 1})</button>` : ''}`;
     }
@@ -568,6 +617,7 @@
         ${b.returnInfo ? `<div class="qline small"><span>غرامة/ضرر</span><span>${money(b.returnInfo.lateFee + b.returnInfo.damageFee)}</span></div><div class="qline small"><span>مُسترجع للزبون</span><span>${money(b.returnInfo.refunded)}</span></div>${b.returnInfo.extraDue ? `<div class="qline small" style="color:var(--red)"><span>مستحق إضافي</span><span>${money(b.returnInfo.extraDue)}</span></div>` : ''}` : ''}</div>
         <div class="card"><div class="tiny muted b">العقد والمسار</div><div class="small">✍️ موقّع: <b>${esc(b.contract.signedName)}</b> • ${dtime(b.contract.at)} • ${b.contract.version}</div>${b.guarantor ? `<div class="small">👥 الكفيل: ${esc(b.guarantor.name)} <span class="num">${esc(b.guarantor.phone)}</span></div>` : ''}
         <div class="timeline mt">${b.timeline.map(x => `<div><b>${STATUS[x.status] ? STATUS[x.status][0] : x.status}</b> — ${esc(x.note)} <div class="tiny muted">${dtime(x.at)} ${x.by ? '• ' + esc(x.by) : ''}</div></div>`).join('')}</div></div></div>
+      ${(b.handover && b.handover.photos) || (b.returnInfo && b.returnInfo.photos && b.returnInfo.photos.length) ? `<div class="card mt">${photoStrip(b.handover && b.handover.photos, 'صور التسليم')}${photoStrip(b.returnInfo && b.returnInfo.photos, 'صور الإرجاع')}</div>` : ''}
       <div class="row wrap-r mt">${actions}</div>`, true);
   }
 
@@ -593,7 +643,7 @@
       <h2 class="mt2">🧭 الفرز حسب المسار (اليوم وغداً)</h2><p class="muted small">ترتيب تلقائي للمحطات انطلاقاً من مستودع باتنة (أقرب محطة أولاً) لتقليل الوقود والوقت.</p>
       ${unassigned.length ? `<div class="card mb" style="border-color:#FCA5A5"><b style="color:var(--red)">⚠ ${unassigned.length} عمليات بدون سائق:</b> ${unassigned.map(b => `<a class="badge r" data-act="bookingAdmin" data-id="${b.id}" style="cursor:pointer">${b.code} • ${comAr(b.commune)}</a>`).join(' ')}</div>` : ''}
       <div class="grid g3">${byDriver.map(({ d, route, km }) => `<div class="card"><div class="row between"><div><b>🚚 ${esc(d.name)}</b><div class="tiny muted">${esc(d.vehicle)} • <span class="num">${esc(d.phone)}</span></div></div><span class="badge b">${route.length} محطات • ${km} كم</span></div><div class="tiny muted">المنطقة: ${esc(d.zone)}</div>
-        <div class="timeline mt"><div><b>🏭 المستودع — باتنة</b></div>${route.map(({ b, c }, i) => `<div><b>${i + 1}. ${c.ar}</b> — ${b.status === 'active' ? '📥 استرجاع' : '📦 توصيل'} ${ic(eqById(b.equipmentId).icon)} ${esc(eqById(b.equipmentId).name)}<div class="tiny muted">${esc(userById(b.userId).name)} • ${esc(b.address || '')} • ${b.deliverySlot === 'afternoon' ? 'مساءً' : 'صباحاً'}</div></div>`).join('')}<div><b>🏭 العودة للمستودع</b></div></div></div>`).join('')}</div>`;
+        <div class="timeline mt"><div><b>🏭 المستودع — باتنة</b></div>${route.map(({ b, c }, i) => `<div><b>${i + 1}. ${comAr(c.id)}</b> — ${b.status === 'active' ? '📥 استرجاع' : '📦 توصيل'} ${ic(eqById(b.equipmentId).icon)} ${esc(eqById(b.equipmentId).name)}<div class="tiny muted">${esc(userById(b.userId).name)} • ${esc(b.address || '')} • ${b.deliverySlot === 'afternoon' ? 'مساءً' : 'صباحاً'}</div></div>`).join('')}<div><b>🏭 العودة للمستودع</b></div></div></div>`).join('')}</div>`;
   }
 
   // ---------- GPS ----------
@@ -621,12 +671,12 @@
       const col = !u.gps.inFence ? '#DC2626' : b ? '#F5A400' : '#16A34A';
       return `${!u.gps.inFence ? `<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="#DC2626" stroke-width="2" class="pulse"/>` : ''}<circle cx="${x}" cy="${y}" r="8" fill="${col}" stroke="#fff" stroke-width="2.5"><title>${u.serial}</title></circle><text x="${x}" y="${y + 22}" font-size="11" text-anchor="middle" font-weight="800" fill="${col}">${u.serial.slice(-7)}</text>`;
     }).join('');
-    list.innerHTML = DEEMOJI(tracked.map(u => {
+    list.innerHTML = TR(DEEMOJI(tracked.map(u => {
       const e = eqById(u.equipmentId), b = a.bookings.find(k => k.unitId === u.id && k.status === 'active'), gp = u.gps;
       return `<div class="notif" style="${!gp.inFence ? 'background:#FEF2F2' : ''}"><div class="row between"><b>${ic(e.icon)} ${esc(e.name)}</b>${!gp.inFence ? '<span class="badge r">🚨 خارج الولاية</span>' : b ? '<span class="badge y">مُستأجرة</span>' : '<span class="badge g">في المستودع</span>'}</div>
         <div class="tiny muted num">${u.serial} • ${gp.trackerId} • ${gp.lat.toFixed(4)}, ${gp.lng.toFixed(4)}</div>
         <div class="row tiny" style="gap:12px">🔋 ${Math.round(gp.battery)}% • 🚀 ${gp.speed || 0} كم/س • ⏱ ${gp.engineHours || 0} ساعة تشغيل ${b ? '• 👤 ' + esc(userById(b.userId).name) : ''}</div></div>`;
-    }).join('') || '<div class="empty">لا توجد وحدات مزودة بجهاز تتبع. فعّل GPS من «المخزون والوحدات».</div>');
+    }).join('') || '<div class="empty">لا توجد وحدات مزودة بجهاز تتبع. فعّل GPS من «المخزون والوحدات».</div>'));
   }
   function startGps() {
     drawGps(); clearInterval(S.gpsTimer);
@@ -653,7 +703,7 @@
       <button class="btn mt" data-act="addUnit" data-id="${id}">+ إضافة وحدة جديدة</button>`, true);
   }
   function eqEditModal(id) {
-    const v = V(), e = id ? eqById(id) : { name: '', nameFr: '', ref: '', categoryId: 'drill', dailyPrice: 1000, deposit: 8000, icon: '', specs: '', description: '', accessories: '', images: [] };
+    const v = RAW(), e = id ? RAW().equipment.find(x => x.id === id) : { name: '', nameFr: '', ref: '', categoryId: 'drill', dailyPrice: 1000, deposit: 8000, icon: '', specs: '', description: '', accessories: '', images: [] };
     S.editImages = (e.images || []).slice();
     modal(`<h2>${id ? 'تعديل منتج' : 'إضافة منتج جديد'}</h2><form data-form="eqSave" data-id="${id || ''}">
       <div class="sect"><h4>${ic('image')} صور المنتج (تُخزَّن في قاعدة البيانات)</h4>
@@ -688,7 +738,9 @@
     const a = V().admin, u = a.users.find(x => x.id === id), bs = a.bookings.filter(b => b.userId === id);
     modal(`<div class="row between"><div><h2 style="margin:0">${esc(u.name)}</h2><div class="muted small num">${esc(u.email)} • ${esc(u.phone)}</div></div>${tierBadge(u.trustScore)}</div>
       <div class="grid g3 mt">${kpi('الحجوزات', bs.length)}${kpi('إرجاع في الوقت', bs.filter(b => b.returnInfo && !b.returnInfo.lateDays).length + '/' + bs.filter(b => b.returnInfo).length)}${kpi('نقاط', nf(u.points))}</div>
-      <div class="card mt"><h4>هوية KYC</h4><div class="small">الحالة: <b>${(u.kyc || {}).status}</b> • NIN: <span class="num">${esc((u.kyc || {}).nin || '—')}</span> • بطاقة: ${(u.kyc || {}).idDoc ? '✔' : '✖'} • سيلفي: ${(u.kyc || {}).selfie ? '✔' : '✖'} • إقامة: ${(u.kyc || {}).proofAddress ? '✔' : '✖'} ${(u.kyc || {}).rc ? '• RC: ' + esc(u.kyc.rc) : ''}</div></div>
+      <div class="card mt"><h4>هوية KYC</h4><div class="small">الحالة: <b>${(u.kyc || {}).status}</b> • NIN: <span class="num">${esc((u.kyc || {}).nin || '—')}</span> ${(u.kyc || {}).rc ? '• RC: ' + esc(u.kyc.rc) : ''}</div>
+        ${u.kyc && u.kyc.docs ? `<div class="grid g4 mt">${Object.entries({ idFront: 'البطاقة — الوجه', idBack: 'البطاقة — الظهر', selfie: 'صورة شخصية', proofAddress: 'إثبات السكن', rcDoc: 'السجل التجاري' }).filter(([k]) => u.kyc.docs[k]).map(([k, n]) => `<a class="kycdoc" href="${esc(mediaUrl(u.kyc.docs[k]))}" target="_blank" rel="noopener"><img src="${esc(mediaUrl(u.kyc.docs[k]))}" alt=""><span class="tiny b">${n}</span></a>`).join('')}</div>` : '<div class="small muted mt">لا توجد وثائق مرفوعة.</div>'}
+        ${u.kyc && u.kyc.status === 'submitted' ? `<div class="row mt"><button class="btn ok sm" data-act="kycOk" data-id="${u.id}">✔ مطابقة — توثيق</button><button class="btn bad sm" data-act="kycKo" data-id="${u.id}">✖ رفض</button></div>` : ''}</div>
       <div class="card mt"><h4>سجل التنقيط</h4>${(u.trustHistory || []).map(h => `<div class="row between small"><span>${esc(h.reason)}</span><b class="num" style="color:${h.delta > 0 ? 'var(--green)' : 'var(--red)'}">${h.delta > 0 ? '+' : ''}${h.delta}</b></div>`).join('') || '<span class="muted small">—</span>'}
         <div class="row mt"><button class="btn sm" data-act="trust" data-id="${u.id}" data-d="5">+5</button><button class="btn sm" data-act="trust" data-id="${u.id}" data-d="-10">-10</button></div></div>
       <div class="row mt">${u.blacklisted ? `<button class="btn ok" data-act="blacklist" data-id="${u.id}" data-v="0">رفع الحظر</button>` : `<button class="btn bad" data-act="blacklist" data-id="${u.id}" data-v="1">⛔ إضافة للقائمة السوداء</button>`}</div>`);
@@ -739,7 +791,7 @@
       <p class="small muted mt">متوسط تقييم المنتجات: ⭐ ${s.avgRating || '—'} — كل وحدة مؤمّنة بالضمان والعقد الإلكتروني، والوحدات الثقيلة متتبعة بـ GPS.</p>`, true);
   }
   function brandEditModal(id) {
-    const b = id ? V().admin.brands.find(x => x.id === id) : { name: '', tagline: '', color: '#0F766E', tier: 'prospect', model: 'consignment', commission: 25, contact: '', country: '', description: '', logo: null };
+    const b = id ? RAW().admin.brands.find(x => x.id === id) : { name: '', tagline: '', color: '#0F766E', tier: 'prospect', model: 'consignment', commission: 25, contact: '', country: '', description: '', logo: null };
     S.editLogo = b.logo || null;
     modal(`<h2>${id ? 'تعديل شريك' : 'شريك جديد'}</h2><form data-form="brandSave" data-id="${id || ''}">
       <div class="sect"><h4>${ic('image')} الشعار الرسمي</h4><div id="logoBox">${logoBoxHtml(b)}</div>
@@ -833,7 +885,7 @@
     const ta = (k, label, rows) => `<label class="f"><span>${label}</span><textarea class="in" name="${k}" rows="${rows || 2}">${esc(ct[k] || '')}</textarea></label>`;
     const inp = (k, label) => `<label class="f"><span>${label}</span><input class="in" name="${k}" value="${esc(ct[k] || '')}"></label>`;
     const lines = (arr, f) => (arr || []).map(f).join('\n');
-    return ttl('محتوى الموقع', 'كل نص يظهر للزبائن والشركاء مخزّن هنا في قاعدة البيانات ويمكن تعديله') +
+    return ttl('محتوى الموقع', 'كل نص يظهر للزبائن والشركاء مخزّن هنا في قاعدة البيانات ويمكن تعديله', `<span class="badge b">${S.lang === 'fr' ? 'Version française' : 'النسخة العربية'}</span>`) + `<p class="small muted">${S.lang === 'fr' ? 'Vous modifiez la version française. Passez en arabe (bouton en haut) pour modifier la version arabe.' : 'أنت تعدّل النسخة العربية. بدّل اللغة إلى الفرنسية من الزر في الأعلى لتعديل النسخة الفرنسية.'}</p>` +
       `<form data-form="content"><div class="grid g2">
       <div class="card"><h3>الصفحة الرئيسية</h3>${inp('heroBadge', 'الشارة')}${ta('heroTitle', 'العنوان الرئيسي')}${ta('heroSub', 'النص التعريفي', 3)}${inp('companyTitle', 'عنوان بطاقة المؤسسات')}${ta('companySub', 'نص بطاقة المؤسسات')}</div>
       <div class="card"><h3>نظام الحماية</h3>${inp('shieldTitle', 'العنوان')}${ta('shieldSub', 'النص')}<label class="f"><span>الطبقات (سطر لكل طبقة: أيقونة | العنوان | الوصف)</span><textarea class="in" name="shield" rows="8" style="font-size:13px">${esc(lines(ct.shield, x => [x.i, x.t, x.d].join(' | ')))}</textarea></label></div>
@@ -919,7 +971,7 @@
     cancelMine: async d => { if (await ask('إلغاء هذا الحجز؟', { danger: true })) act('cancelBooking', { id: d.id }, 'تم الإلغاء'); },
     extend: d => modal(`<h2>تمديد الكراء</h2><form data-form="extend" data-id="${d.id}"><label class="f"><span>عدد الأيام الإضافية</span><input class="in" type="number" name="days" min="1" max="30" value="1"></label><button class="btn pri">تمديد</button></form>`),
     rate: d => modal(`<h2>قيّم تجربتك</h2><form data-form="rate" data-id="${d.id}"><div class="seg mb">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="stars" value="${n}" ${n === 5 ? 'checked' : ''}>${'★'.repeat(n)}</label>`).join('')}</div><label class="f"><span>تعليقك (يساعد الحرفيين الآخرين)</span><textarea class="in" name="text" maxlength="500"></textarea></label><button class="btn pri">إرسال (+50 نقطة)</button></form>`),
-    bookingTimeline: d => { const b = V().myBookings.find(x => x.id === d.id), e = eqById(b.equipmentId); modal(`<h2>${ic(e.icon)} ${esc(e.name)}</h2><div class="small muted num">${b.code}</div><div class="qline"><span>المجموع</span><b>${money(b.total)}</b></div><div class="qline"><span>الضمان</span><b>${money(b.deposit)}</b></div><div class="qline"><span>الدفع</span><span>${PAY[b.payment.method].join(' ')}</span></div><div class="qline"><span>العقد</span><span>✍️ ${esc(b.contract.signedName)} • ${b.contract.version}</span></div><h4 class="mt">المسار</h4><div class="timeline">${b.timeline.map(x => `<div><b>${STATUS[x.status] ? STATUS[x.status][0] : ''}</b> — ${esc(x.note)}<div class="tiny muted">${dtime(x.at)}</div></div>`).join('')}</div>`); },
+    bookingTimeline: d => { const b = V().myBookings.find(x => x.id === d.id), e = eqById(b.equipmentId); modal(`<h2>${ic(e.icon)} ${esc(e.name)}</h2><div class="small muted num">${b.code}</div><div class="qline"><span>المجموع</span><b>${money(b.total)}</b></div><div class="qline"><span>الضمان</span><b>${money(b.deposit)}</b></div><div class="qline"><span>الدفع</span><span>${PAY[b.payment.method].join(' ')}</span></div><div class="qline"><span>العقد</span><span>✍️ ${esc(b.contract.signedName)} • ${b.contract.version}</span></div>${photoStrip(b.handover && b.handover.photos, 'صور التسليم')}${photoStrip(b.returnInfo && b.returnInfo.photos, 'صور الإرجاع')}<h4 class="mt">المسار</h4><div class="timeline">${b.timeline.map(x => `<div><b>${STATUS[x.status] ? STATUS[x.status][0] : ''}</b> — ${esc(x.note)}<div class="tiny muted">${dtime(x.at)}</div></div>`).join('')}</div>`); },
     copy: d => { try { navigator.clipboard.writeText(d.text); toast('تم النسخ ✔', 'ok'); } catch (e) { toast(d.text); } },
     // admin
     aFilter: d => { S.adminFilter = d.id; render(); },
@@ -947,24 +999,37 @@
     wilaya: d => act('toggleWilaya', { code: d.id }, 'تم تحديث التغطية'),
     exportCsv,
     gal: d => { const m = document.getElementById('gMain'); if (m) m.src = d.src; },
-    rmImg: d => { S.editImages.splice(Number(d.i), 1); document.getElementById('imgList').innerHTML = imgListHtml(); },
-    mainImg: d => { const [x] = S.editImages.splice(Number(d.i), 1); S.editImages.unshift(x); document.getElementById('imgList').innerHTML = imgListHtml(); },
-    rmLogo: () => { S.editLogo = null; document.getElementById('logoBox').innerHTML = logoBoxHtml(null); },
+    rmImg: d => { S.editImages.splice(Number(d.i), 1); document.getElementById('imgList').innerHTML = TR(imgListHtml()); },
+    mainImg: d => { const [x] = S.editImages.splice(Number(d.i), 1); S.editImages.unshift(x); document.getElementById('imgList').innerHTML = TR(imgListHtml()); },
+    rmLogo: () => { S.editLogo = null; document.getElementById('logoBox').innerHTML = TR(logoBoxHtml(null)); },
     driverEdit: d => driverModal(d.id),
     driverDel: async d => { if (await ask('حذف هذا السائق؟', { danger: true })) act('deleteDriver', { id: d.id }, 'تم الحذف'); },
     accountNew: () => accountModal(),
     gpsSim: () => { S.gpsSim = !S.gpsSim; render(); },
+    lang: () => { S.lang = S.lang === 'fr' ? 'ar' : 'fr'; try { localStorage.setItem('equipgo_lang', S.lang); } catch (e) { } render(); },
     initDb: async () => { try { S.view = await API.initialiseHosted(); toast('تمت تهيئة قاعدة البيانات', 'ok'); render(); } catch (e) { toast(e.message, 'err'); } }
   };
   async function handleUpload(input) {
     const files = [...input.files]; if (!files.length) return;
     const kind = input.dataset.upload;
+    if (kind === 'kyc' || kind === 'handover' || kind === 'return') {
+      toast('… جارِ الرفع');
+      for (const f of files) {
+        try {
+          const id = await API.upload(f, kind === 'kyc');
+          if (kind === 'kyc') { S.kycDocs = S.kycDocs || {}; S.kycDocs[input.dataset.field] = id; const slot = document.getElementById('kyc_' + input.dataset.field); const sl = kycSlots(V().me).find(x => x[0] === input.dataset.field); if (slot && sl) slot.innerHTML = TR(DEEMOJI(kycSlotFull(sl))); }
+          else { (S.ph[kind] = S.ph[kind] || []).push(id); }
+        } catch (e) { toast(e.message, 'err'); return; }
+      }
+      if (kind !== 'kyc') { const box = document.getElementById('pp_' + kind); if (box) box.innerHTML = TR(DEEMOJI(photoPicker(kind, kind === 'handover' ? 'صور المعدة عند التسليم (دليل حالتها)' : 'صور المعدة عند الإرجاع (إجبارية إذا وُجد ضرر)', kind === 'handover' ? 2 : 0))); }
+      input.value = ''; toast('تم الرفع ✔', 'ok'); return;
+    }
     toast('… جارِ رفع الصور إلى قاعدة البيانات');
     for (const f of files) {
       try {
         const id = await API.upload(f);
-        if (kind === 'eq') { S.editImages.push(id); document.getElementById('imgList').innerHTML = imgListHtml(); }
-        else { S.editLogo = id; document.getElementById('logoBox').innerHTML = logoBoxHtml(null); }
+        if (kind === 'eq') { S.editImages.push(id); document.getElementById('imgList').innerHTML = TR(imgListHtml()); }
+        else { S.editLogo = id; document.getElementById('logoBox').innerHTML = TR(logoBoxHtml(null)); }
       } catch (e) { toast(e.message, 'err'); return; }
     }
     input.value = ''; toast('تم رفع الصور ✔ — اضغط «حفظ» لتثبيتها', 'ok');
@@ -980,18 +1045,18 @@
       const r = await act('book', { ...bk, quote: undefined, address: d.address, slot: d.slot, contractName: d.contractName, acceptTerms: d.acceptTerms, payMethod: d.payMethod, guarantor: { name: d.gName, phone: d.gPhone, nin: d.gNin } }, null, { noRender: true });
       if (r) { S.bk = null; S.promo = ''; S.campaignId = null; S.acctTab = 'bookings'; go('#/account'); modal(`<div style="text-align:center"><div style="font-size:60px">✅</div><h2>تم الحجز بنجاح</h2><p>رقم الحجز <b class="num">${r.code}</b> — ${r.status === 'confirmed' ? 'مؤكد آلياً لأنك زبون موثوق!' : 'قيد المراجعة، سنتصل بك قريباً.'}</p><p class="small muted">ستجد كود الاستلام في «حجوزاتي». لا تعطه إلا للسائق عند التسليم.</p><button class="btn pri" data-act="closeModal">حسناً</button></div>`); }
     },
-    kyc: (d, f) => act('submitKyc', { nin: d.nin, rc: d.rc, idDoc: !!(f.idDoc.files && f.idDoc.files.length) || true, selfie: true, proofAddress: true }, 'تم إرسال وثائقك للمراجعة'),
+    kyc: d => act('submitKyc', { nin: d.nin, rc: d.rc, ...(S.kycDocs || {}) }, 'تم إرسال وثائقك للمراجعة').then(r => { if (r) S.kycDocs = {}; }),
     extend: (d, f) => act('extendBooking', { id: f.dataset.id, days: d.days }, r => 'تم التمديد حتى ' + r.end),
     rate: (d, f) => act('rateBooking', { id: f.dataset.id, stars: d.stars, text: d.text }, 'شكراً! +50 نقطة'),
     contact: (d, f) => act('contact', d, 'تم إرسال طلبك، سنتصل بك خلال 24 ساعة').then(r => r && f.reset && f.reset()),
     partnerCampaign: d => act('partnerCampaignRequest', d, 'تم إرسال الحملة للمراجعة'),
-    handover: (d, f) => act('handover', { id: f.dataset.id, otp: d.otp, checklist: { serial: d.serial, accessories: d.accessories, working: d.working, photos: d.photos, idChecked: d.idChecked }, depositCollected: d.depositCollected }, 'تم التسليم ✔ — الضمان محجوز'),
-    returnForm: (d, f) => act('processReturn', { id: f.dataset.id, ...d }, r => 'تم الإرجاع • مسترجع للزبون: ' + nf(r.refunded) + ' دج'),
+    handover: (d, f) => act('handover', { id: f.dataset.id, otp: d.otp, checklist: { serial: d.serial, accessories: d.accessories, working: d.working, idChecked: d.idChecked }, photos: S.ph.handover || [], depositCollected: d.depositCollected }, 'تم التسليم ✔ — الضمان محجوز').then(r => { if (r) S.ph.handover = []; }),
+    returnForm: (d, f) => act('processReturn', { id: f.dataset.id, ...d, photos: S.ph.return || [] }, r => 'تم الإرجاع • مسترجع للزبون: ' + nf(r.refunded) + ' دج').then(r => { if (r) S.ph.return = []; }),
     eqSave: (d, f) => act('saveEquipment', { ...d, id: f.dataset.id || undefined, brandId: d.brandId || null, images: S.editImages || [] }, 'تم الحفظ في قاعدة البيانات'),
     brandSave: (d, f) => act('saveBrand', { ...d, id: f.dataset.id || undefined, logo: S.editLogo || '' }, 'تم الحفظ'),
     driverSave: (d, f) => act('saveDriver', { ...d, id: f.dataset.id || undefined }, 'تم الحفظ'),
     accountSave: d => act('createAccount', d, 'تم إنشاء الحساب'),
-    content: d => act('saveContent', { ...d, shield: splitLines(d.shield, ['i', 't', 'd']), steps: splitLines(d.steps, ['t', 'd']), b2bModels: splitLines(d.b2bModels, ['i', 't', 'd', 'p']), b2bBenefits: String(d.b2bBenefits || '').split('\n').map(x => x.trim()).filter(Boolean), contract: String(d.contract || '').split('\n').map(x => x.trim()).filter(Boolean) }, 'تم حفظ المحتوى'),
+    content: d => act('saveContent', { ...d, lang: S.lang, shield: splitLines(d.shield, ['i', 't', 'd']), steps: splitLines(d.steps, ['t', 'd']), b2bModels: splitLines(d.b2bModels, ['i', 't', 'd', 'p']), b2bBenefits: String(d.b2bBenefits || '').split('\n').map(x => x.trim()).filter(Boolean), contract: String(d.contract || '').split('\n').map(x => x.trim()).filter(Boolean) }, 'تم حفظ المحتوى'),
     campSave: d => act('saveCampaign', { ...d, brandId: d.brandId || null, equipmentIds: d.equipmentIds || [] }, 'تم إطلاق الحملة'),
     promo: d => act('savePromo', { ...d, brandId: d.brandId || null }, 'تم إنشاء الكود'),
     broadcast: d => act('broadcast', d, n => 'تم الإرسال إلى ' + n + ' زبون'),
@@ -1044,7 +1109,8 @@
       app.innerHTML = DEEMOJI(`<div class="wrap empty" style="padding:80px 20px"><div class="logo" style="justify-content:center;color:var(--ink)"><span class="mark">${logoSvg}</span><span>EQUIP<em>GO</em></span></div><h2 class="mt">قاعدة البيانات فارغة</h2><p class="muted">لم يُحفظ أي محتوى بعد. يمكن لمالك المنصة تهيئتها بكتالوج الشركاء والحسابات الأساسية.</p><button class="btn pri lg" data-act="initDb">تهيئة قاعدة البيانات</button></div>`);
       return;
     }
-    app.innerHTML = DEEMOJI(demoBar() + header() + body + (p === 'admin' ? '' : footer()));
+    document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === 'fr' ? 'ltr' : 'rtl';
+    app.innerHTML = TR(DEEMOJI(demoBar() + header() + body + (p === 'admin' ? '' : footer())));
     if (S.lastPath !== r.path) { window.scrollTo(0, 0); S.lastPath = r.path; }
     const fns = S.after.splice(0); fns.forEach(f => { try { f(); } catch (e) { console.error(e); } });
   }
